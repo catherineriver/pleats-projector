@@ -15,7 +15,7 @@ Status:
 | Issue | Complaint | Pleats Projector | Status |
 |---|---|---|---|
 | #309 #280 #429 #203 | Calibration silently wrong after the window, full-screen state or casting changes the screen size | Calibration stores the window size and full-screen state with the corners. On any mismatch a warning appears and the check square turns red | done |
-| #393 | Can't set up the PDF on the laptop screen because the calibration warning blocks it | The warning is a banner, never a blocker. It can be dismissed and stays as a red dot on the panel. Better: use the separate control window | done |
+| #393 | Can't set up the PDF on the laptop screen because the calibration warning blocks it | The warning is a banner, never a blocker. It can be dismissed and stays as a red dot on the panel. The panel can also move to its own window on the laptop | done |
 | #345 | Warning is off-screen when the projection spills past the table | The warning is drawn in the centre of the calibrated mat | done |
 | #360 | Grid goes blank when corners are crossed or concave | Corners that would make a concave or crossed shape are refused while dragging, and the outline turns red | done |
 | #436 | No way to cancel a calibration and get the old one back | Calibrate has "Save" and "Cancel"; Cancel restores the previous corners | done |
@@ -50,7 +50,7 @@ Status:
 | #248 | Fix scale by measuring a known length | Planned: measure tool can set the scale from a known length | planned |
 | #361 #403 #249 #370 #381 | Line tool: type a length, keep direction when dragging, inaccurate when zoomed, hard to tap | Planned: measure tool in mat millimetres (never screen pixels), editable length | planned |
 | #301 #378 | Measure lines lost between sessions or after stitching changes | Planned: lines stored per project in pattern coordinates (project storage is in place) | planned |
-| #256 #379 #91 | Overview / zoom-out box often wrong after rotating | Planned: overview in the control window | planned |
+| #256 #379 #91 | Overview / zoom-out box often wrong after rotating | Overview under Position: the mat and the pattern drawn from the same state as the projection, so it is right after rotating; drag it to move the pattern | done |
 | #409 | Reset doesn't reset rotation | "Reset position" resets position, rotation and mirror | done |
 | #184 | Shortcut to blank the screen | `B` blanks the projection | done |
 
@@ -58,7 +58,7 @@ Status:
 
 | Issue | Complaint | Pleats Projector | Status |
 |---|---|---|---|
-| #416 #393 #415 #88 #276 #310 | Menus sit on the projection, get cut off at the top, or cover the corners | Planned: separate control window on the laptop screen; the projector window shows only the pattern | planned |
+| #416 #393 #415 #88 #276 #310 | Menus sit on the projection, get cut off at the top, or cover the corners | "⧉ Own window" moves the panel into a separate window (works on `file://` too); the projector window shows only the pattern. Double-click the projector for full screen. Tested in Chrome, not yet in Safari/Firefox | done, Safari untested |
 | #272 #215 #327 #436 #129 #150 | Layers, position, stitching lost on reload or next day; file won't reopen | Projects saved in the browser (IndexedDB): the PDF plus position, rotation, layers and page joining. The last 10 reopen from the panel. Without storage (some private windows) the list shows a hint and the app still works | done |
 | #398 #229 | Calibration presets for different setups | Planned: named calibrations | planned |
 | #335 | Projector sleeps while cutting | Screen wake lock while projecting | done, iPad untested |

@@ -3,7 +3,9 @@
 "use strict";
 (() => {
 const { geo, store, render, projects } = PP;
-const $ = (id) => document.getElementById(id);
+// The panel can move into its own window (see "control window"), so look there too
+let ctl = null;
+const $ = (id) => document.getElementById(id) || (ctl && !ctl.closed ? ctl.document.getElementById(id) : null);
 const MM = { cm: 10, in: 25.4 };
 const body = document.body;
 
@@ -159,6 +161,7 @@ function updatePattern() {
   const p = S.pat, cx = p.w / 2, cy = p.h / 2;
   $("pattern").style.transform =
     `translate(${p.x}px, ${p.y}px) translate(${cx}px, ${cy}px) rotate(${p.rot}deg) scale(${p.flip ? -1 : 1}, 1) translate(${-cx}px, ${-cy}px)`;
+  drawMini();
   saveState();
 }
 function resetPosition() {     // position, rotation and mirror (PP #409)
@@ -311,6 +314,7 @@ async function doRender() {
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
   $("pattern").replaceChildren(r.canvas);
+  makeThumb(r.canvas);
   const first = S.pat.w === 0;
   S.pat.w = r.wMM; S.pat.h = r.hMM;
   if (first && S.restorePat) { Object.assign(S.pat, S.restorePat); S.restorePat = null; updatePattern(); }
@@ -358,9 +362,9 @@ function applyView() {
   body.classList.toggle("invert", v.mode === "dark");
   $("colorRow").hidden = v.mode !== "one";
   $("weightVal").textContent = v.weight ? `+${v.weight} px` : "original";
-  document.querySelectorAll("#colorRow button").forEach((b) => b.classList.toggle("on", b.dataset.c === v.color));
+  $("colorRow").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.c === v.color));
   store.set("view", v);
-  if (active()) { drawGrid(); drawCheck(); }
+  if (active()) { drawGrid(); drawCheck(); drawMini(); }
 }
 
 /* ================= modes ================= */
@@ -399,6 +403,111 @@ $("stage").addEventListener("pointerdown", (e) => {
   st.addEventListener("pointermove", move); st.addEventListener("pointerup", up);
 });
 
+/* ================= overview: the mat and the pattern, small (PP #256, #379, #91) ================= */
+// Drawn from the same state as the projection, so it can't disagree after rotating.
+let thumb = null;
+function makeThumb(src) {
+  const k = Math.min(1, 600 / Math.max(src.width, src.height));
+  thumb = document.createElement("canvas");
+  thumb.width = Math.max(1, Math.round(src.width * k)); thumb.height = Math.max(1, Math.round(src.height * k));
+  thumb.getContext("2d").drawImage(src, 0, 0, thumb.width, thumb.height);
+}
+// Fits the mat and the whole pattern, so a pattern hanging off the mat is still visible.
+// Frozen while dragging so the view doesn't rescale under the finger.
+let miniFrozen = null;
+function miniView() {
+  if (miniFrozen) return miniFrozen;
+  const c = $("mini"), { w, h } = matMM(), p = S.pat;
+  let x0 = 0, y0 = 0, x1 = w, y1 = h;
+  if (p.w) {
+    const a = p.rot * Math.PI / 180, cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    const ex = (Math.abs(Math.cos(a)) * p.w + Math.abs(Math.sin(a)) * p.h) / 2;
+    const ey = (Math.abs(Math.sin(a)) * p.w + Math.abs(Math.cos(a)) * p.h) / 2;
+    x0 = Math.min(x0, cx - ex); x1 = Math.max(x1, cx + ex); y0 = Math.min(y0, cy - ey); y1 = Math.max(y1, cy + ey);
+  }
+  const pad = 0.06 * Math.max(x1 - x0, y1 - y0);
+  x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+  const cssW = c.clientWidth || 270;
+  const k = Math.min(cssW / (x1 - x0), 1.2 * cssW / (y1 - y0));    // never taller than 1.2 × wide
+  return { c, k, ox: (cssW - (x1 - x0) * k) / 2 - x0 * k, oy: -y0 * k, cssW, cssH: (y1 - y0) * k };
+}
+function drawMini() {
+  const c = $("mini");
+  if (!c || !active() || !S.pdf) return;
+  const { k, ox, oy, cssW, cssH } = miniView(), { w, h } = matMM();
+  const dpr = (c.ownerDocument.defaultView || window).devicePixelRatio || 1;
+  c.style.height = cssH + "px";
+  c.width = Math.round(cssW * dpr); c.height = Math.round(cssH * dpr);
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#000"; g.fillRect(0, 0, cssW, cssH);
+  g.fillStyle = "#16202a"; g.fillRect(ox, oy, w * k, h * k);
+  const p = S.pat;
+  if (thumb && p.w) {
+    g.save();
+    g.translate(ox, oy); g.scale(k, k);
+    g.translate(p.x + p.w / 2, p.y + p.h / 2); g.rotate(p.rot * Math.PI / 180); g.scale(p.flip ? -1 : 1, 1);
+    if (S.view.mode === "dark") g.filter = "invert(1) hue-rotate(180deg)";
+    g.drawImage(thumb, -p.w / 2, -p.h / 2, p.w, p.h);
+    g.restore();
+  }
+  g.strokeStyle = "#ff3b6b"; g.lineWidth = 1.5; g.strokeRect(ox, oy, w * k, h * k);
+}
+function bindMini() {
+  const c = $("mini");
+  c.addEventListener("pointerdown", (e) => {
+    if (!S.pdf || S.edit) return;
+    c.setPointerCapture(e.pointerId);
+    const { k } = (miniFrozen = miniView()), x0 = S.pat.x, y0 = S.pat.y, sx = e.clientX, sy = e.clientY;
+    const move = (ev) => { S.pat.x = x0 + (ev.clientX - sx) / k; S.pat.y = y0 + (ev.clientY - sy) / k; updatePattern(); };
+    const up = () => { c.removeEventListener("pointermove", move); c.removeEventListener("pointerup", up); miniFrozen = null; drawMini(); };
+    c.addEventListener("pointermove", move); c.addEventListener("pointerup", up);
+  });
+}
+
+/* ================= control window (PP #416, #393, #415, #88, #276, #310) ================= */
+// The projector window shows only the pattern; the panel moves to a window on the laptop
+// screen. The panel's own DOM node is moved, so every control keeps its handlers and no
+// messaging is needed. An about:blank window shares this page's origin, also on file://.
+function openControlWindow() {
+  if (ctl && !ctl.closed) { ctl.focus(); return; }
+  const w = window.open("", "pleats-controls", "popup,width=360,height=860");
+  if (!w) { status("The browser blocked the new window. Allow pop-ups for this page and try again."); return; }
+  ctl = w;
+  const d = w.document;
+  d.open();
+  d.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Controls · Pattern Projector</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>`);
+  d.close();
+  d.head.append(Object.assign(d.createElement("style"), {
+    textContent: document.querySelector("style").textContent +
+      `html, body { overflow: auto; } #panel { position: static; width: auto; max-height: none; border: 0; border-radius: 0; }
+       #hidePanel, .main-only { display: none !important; } .ctl-only { display: block !important; }`,
+  }));
+  d.body.className = body.className;
+  d.body.append(d.adoptNode($("panel")));
+  $("panel").classList.remove("hidden");
+  body.classList.add("remote");
+  w.addEventListener("keydown", onKey);
+  ["dragenter", "dragover", "dragleave", "drop"].forEach((t) => w.addEventListener(t, onDragEvent));
+  // when the window is closed, take the panel back first (window.closed is already true here)
+  w.addEventListener("pagehide", () => dockPanel(w));
+  drawMini();
+}
+function dockPanel(w = ctl) {
+  let panel = null;
+  try { panel = w && w.document.getElementById("panel"); } catch (_) {}
+  if (panel) document.body.append(document.adoptNode(panel));
+  if (w !== ctl) return;
+  ctl = null;
+  body.classList.remove("remote");
+  drawMini();
+}
+// page classes drive what the panel shows (calibrating, has-pdf, stitching...): mirror them
+new MutationObserver(() => { if (ctl && !ctl.closed) ctl.document.body.className = body.className; })
+  .observe(body, { attributes: true, attributeFilter: ["class"] });
+addEventListener("pagehide", () => { if (ctl && !ctl.closed) ctl.close(); });
+
 /* ================= controls ================= */
 function readMat() {
   const w = parseFloat($("matW").value), h = parseFloat($("matH").value);
@@ -421,16 +530,22 @@ $("warnLater").onclick = () => { S.warnDismissed = true; placeWarning(); };   //
 const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
 $("warnFs").onclick = toggleFs;
 document.querySelectorAll(".fs").forEach((b) => (b.onclick = toggleFs));
-$("showPanel").onclick = () => $("panel").classList.remove("hidden");
+$("showPanel").onclick = () => (ctl && !ctl.closed ? ctl.focus() : $("panel").classList.remove("hidden"));
 $("hidePanel").onclick = () => $("panel").classList.add("hidden");
 addEventListener("resize", () => { placeWarning(); if (S.edit) setCorners(S.edit.corners); });
 document.addEventListener("fullscreenchange", placeWarning);
 
-const drop = $("drop");
 $("file").onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
-["dragenter", "dragover"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave", "drop"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f && !S.edit) openPdf(f); });
+function onDragEvent(e) {
+  e.preventDefault();
+  $("drop").classList.toggle("over", e.type === "dragenter" || e.type === "dragover");
+  if (e.type === "drop") { const f = e.dataTransfer.files[0]; if (f && !S.edit) openPdf(f); }
+}
+["dragenter", "dragover", "dragleave", "drop"].forEach((t) => addEventListener(t, onDragEvent));
+$("popOut").onclick = openControlWindow;
+$("dock").onclick = () => { const w = ctl; dockPanel(w); if (w) w.close(); };
+$("stage").addEventListener("dblclick", () => { if (!S.edit) toggleFs(); });   // full screen from the projector window itself
+bindMini();
 $("page").onchange = (e) => {
   if (e.target.value === "stitch") {
     const n = S.pdf.numPages;
@@ -453,11 +568,12 @@ $("showGrid").onchange = (e) => { S.view.grid = e.target.checked; applyView(); }
 $("showCheck").onchange = (e) => { S.view.check = e.target.checked; applyView(); };
 $("blank").onclick = () => setBlank(!S.blank);
 
-addEventListener("keydown", (e) => {
+addEventListener("keydown", onKey);
+function onKey(e) {
   const t = e.target;
   if ((t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "range") || t.tagName === "SELECT") return;
   const k = e.key;
-  if (k === "h" || k === "H") { $("panel").classList.toggle("hidden"); return; }
+  if (k === "h" || k === "H") { if (!ctl) $("panel").classList.toggle("hidden"); return; }
   if (k === "b" || k === "B") { setBlank(!S.blank); return; }     // PP #184
   if (S.blank) return;
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -486,7 +602,7 @@ addEventListener("keydown", (e) => {
   if (k === "q" || k === "Q") $("rotL").click();
   if (k === "e" || k === "E") $("rotR").click();
   if (k === "f" || k === "F") $("flipH").click();
-});
+}
 
 /* ================= start ================= */
 S.view = Object.assign(S.view, store.get("view", {}));

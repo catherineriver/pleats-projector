@@ -44,6 +44,9 @@
   .handle.sel { background: var(--handle); }
   .handle span { position: absolute; left: 26px; top: -18px; font-size: 12px; color: var(--handle); white-space: nowrap; pointer-events: none; }
   body:not(.calibrating) .handle { display: none; }
+  body.remote #showPanel { opacity: .12; }
+  .ctl-only { display: none; }
+  #mini { display: block; width: 100%; border-radius: 8px; cursor: grab; touch-action: none; }
 
   /* ---------- screen-changed warning, drawn on the mat ---------- */
   #warn { position: fixed; width: 320px; transform: translate(-50%, -50%); z-index: 8; background: #2a0d0d;
@@ -126,7 +129,11 @@
       <h1>Pattern Projector</h1>
       <p class="sub">by Pleats · works offline · nothing is uploaded</p>
     </div>
-    <button class="btn small" id="hidePanel" title="Hide (H)">✕</button>
+    <div class="row" style="margin:0;flex-wrap:nowrap">
+      <button class="btn small main-only" id="popOut" title="Move the controls to their own window, e.g. on the laptop screen">⧉ Own window</button>
+      <button class="btn small ctl-only" id="dock" title="Put the controls back on the projection">Dock</button>
+      <button class="btn small" id="hidePanel" title="Hide (H)">✕</button>
+    </div>
   </div>
 
   <div class="tabs">
@@ -212,6 +219,11 @@
       <p class="hint">Drag on the table or use the arrow keys: 1 mm (1/16″), <kbd>Shift</kbd> 10 mm (1/2″).</p>
     </fieldset>
 
+    <fieldset class="page-only">
+      <legend>Overview <span class="hint">· drag to move · red = mat</span></legend>
+      <canvas id="mini"></canvas>
+    </fieldset>
+
     <fieldset>
       <legend>Lines</legend>
       <div class="row">
@@ -247,6 +259,7 @@
     </div>
   </div>
 
+  <p class="hint ctl-only" style="margin-top:12px">Full screen: double-click the projector window, or press its full-screen key.</p>
   <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate · <kbd>F</kbd> mirror</p>
 </aside>
 
