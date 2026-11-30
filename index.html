@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pattern Projector · Pleats</title>
+<meta name="description" content="Project PDF sewing patterns onto fabric at true scale. Free, runs in your browser, your pattern never leaves your computer.">
+<style>
+  :root {
+    --bg: #000;
+    --panel: #121212;
+    --panel-2: #1c1c1c;
+    --line: #2c2c2c;
+    --text: #d8d8d8;
+    --muted: #8a8a8a;
+    --accent: #f2c14e;
+    --handle: #ff3b6b;
+    --grid: #3fa7ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  button, select, input { font: inherit; color: inherit; }
+
+  /* ---------- stage: everything inside #mat is in millimetres ---------- */
+  #stage { position: fixed; inset: 0; overflow: hidden; touch-action: none; }
+  #stage.drag-pattern { cursor: grab; }
+  #stage.dragging { cursor: grabbing; }
+  #mat { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #mat > * { position: absolute; left: 0; top: 0; }
+  #grid { overflow: visible; }
+  #pattern { transform-origin: 0 0; }
+  #pattern canvas { display: block; }
+  body.dark #pattern { filter: invert(1) hue-rotate(180deg); }
+  #check { overflow: visible; }
+
+  .handle { position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%;
+    border: 2px solid var(--handle); background: rgba(255,59,107,.15); cursor: move; touch-action: none; z-index: 5; }
+  .handle::before, .handle::after { content: ""; position: absolute; background: var(--handle); }
+  .handle::before { left: 50%; top: -10px; bottom: -10px; width: 1px; }
+  .handle::after { top: 50%; left: -10px; right: -10px; height: 1px; }
+  .handle.sel { background: rgba(255,59,107,.45); }
+  .handle span { position: absolute; left: 26px; top: -18px; font-size: 12px; color: var(--handle); white-space: nowrap; }
+  body:not(.calibrating) .handle { display: none; }
+
+  /* ---------- control panel ---------- */
+  #panel { position: fixed; top: 12px; left: 12px; width: 290px; max-height: calc(100% - 24px); overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; z-index: 10; }
+  #panel.hidden { display: none; }
+  #panel h1 { font-size: 15px; margin: 0 0 2px; }
+  #panel .sub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .tabs button { flex: 1; padding: 7px 0; border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; cursor: pointer; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); }
+  fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+  legend { color: var(--muted); font-size: 12px; margin-bottom: 6px; padding: 0; }
+  .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+  .row input[type=number] { width: 72px; padding: 5px 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }
+  select { padding: 5px 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }
+  .btn { padding: 6px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .btn:hover { border-color: #555; }
+  .btn.primary { border-color: var(--accent); color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  #drop { display: block; border: 1px dashed #444; border-radius: 10px; padding: 14px; text-align: center; cursor: pointer; color: var(--muted); }
+  #drop.over { border-color: var(--accent); color: var(--accent); }
+  #file { display: none; }
+  #layers label { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+  #status { font-size: 12px; color: var(--accent); min-height: 1em; margin: 6px 0 0; }
+  kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  #showPanel { position: fixed; top: 12px; left: 12px; z-index: 9; opacity: .25; }
+  #showPanel:hover { opacity: 1; }
+  .page-only { display: none; }
+  body.has-pdf .page-only { display: block; }
+  body.calibrating .project-only, body:not(.calibrating) .cal-only { display: none; }
+</style>
+</head>
+<body class="dark calibrating">
+
+<div id="stage">
+  <div id="mat">
+    <div id="pattern"></div>
+    <svg id="grid"></svg>
+    <svg id="check"></svg>
+  </div>
+</div>
+
+<button id="showPanel" class="btn" title="Show controls (H)">☰</button>
+
+<aside id="panel">
+  <h1>Pattern Projector</h1>
+  <p class="sub">by Pleats · your pattern never leaves this computer</p>
+
+  <div class="tabs">
+    <button id="tabCal" class="on">1 · Calibrate</button>
+    <button id="tabProj">2 · Project</button>
+  </div>
+
+  <!-- ---------- calibrate ---------- -->
+  <div class="cal-only">
+    <fieldset>
+      <legend>Grid area of your cutting mat</legend>
+      <div class="row">
+        <input id="matW" type="number" min="1" step="0.5"> ×
+        <input id="matH" type="number" min="1" step="0.5">
+        <select id="unit"><option value="cm">cm</option><option value="in">in</option></select>
+      </div>
+      <p class="hint">Measure between two printed grid lines you can see, not the mat edge.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Match the corners</legend>
+      <p class="hint" style="margin-top:0">Drag the 4 red targets onto the corners of that area on the mat. Click a target, then use the arrow keys for 1 px steps (<kbd>Shift</kbd> = 10 px).</p>
+      <div class="row" style="margin-top:8px">
+        <button id="resetCal" class="btn">Reset</button>
+        <button id="fullscreen" class="btn">Full screen</button>
+      </div>
+    </fieldset>
+    <button id="doneCal" class="btn primary" style="width:100%">Done, project the pattern →</button>
+  </div>
+
+  <!-- ---------- project ---------- -->
+  <div class="project-only">
+    <fieldset>
+      <label id="drop">Drop a PDF pattern here<br>or click to choose<input id="file" type="file" accept="application/pdf,.pdf"></label>
+      <p id="status"></p>
+    </fieldset>
+
+    <fieldset class="page-only">
+      <legend>Page</legend>
+      <div class="row"><select id="page"></select></div>
+    </fieldset>
+
+    <fieldset class="page-only" id="layersBox">
+      <legend>Layers / sizes</legend>
+      <div id="layers"></div>
+    </fieldset>
+
+    <fieldset class="page-only">
+      <legend>Position</legend>
+      <div class="row">
+        <button class="btn" id="rotL" title="Rotate left (Q)">⟲ 90°</button>
+        <button class="btn" id="rotR" title="Rotate right (E)">⟳ 90°</button>
+        <button class="btn" id="flipH" title="Mirror (F)">⇋ Mirror</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="center">Centre on mat</button>
+      </div>
+      <p class="hint">Drag on the table or use arrow keys: 1 mm, <kbd>Shift</kbd> 10 mm.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Display</legend>
+      <div class="row">
+        <select id="mode">
+          <option value="dark">Lines on black (dark fabric, less glare)</option>
+          <option value="light">Original (white background)</option>
+        </select>
+      </div>
+      <label class="row"><input type="checkbox" id="showGrid"> Show mat grid</label>
+      <label class="row"><input type="checkbox" id="showCheck" checked> Show 10 cm check square</label>
+      <p class="hint">Hold a ruler against the check square. If it is off, go back to step 1.</p>
+    </fieldset>
+    <button id="fullscreen2" class="btn" style="width:100%">Full screen</button>
+  </div>
+
+  <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide / show this panel</p>
+</aside>
+
+<script src="vendor/pdfjs/pdf.min.js"></script>
+<script>
+"use strict";
+// Everything is local: no network needed. Opened as a file (double-click), browsers refuse
+// to start a Web Worker, so pdf.js then runs its worker code on the main thread instead.
+const WORKER = "vendor/pdfjs/pdf.worker.min.js";
+pdfjsLib.GlobalWorkerOptions.workerSrc = WORKER;
+const workerReady = location.protocol !== "file:" ? Promise.resolve() : new Promise((ok, fail) => {
+  const s = document.createElement("script");
+  s.src = WORKER; s.onload = ok; s.onerror = () => fail(new Error("vendor/pdfjs is missing"));
+  document.head.append(s);
+});
+
+const $ = (id) => document.getElementById(id);
+const MM = { cm: 10, in: 25.4 };
+const PT_MM = 25.4 / 72;              // one PDF point in millimetres
+const MAX_CANVAS_PX = 16e6;           // stay under Safari's canvas area limit
+const STORE = "plts-projector-v1";
+
+/* ---------------- state ---------------- */
+const S = {
+  unit: "cm", matW: 90, matH: 60,     // in the chosen unit
+  corners: null,                      // 4 screen points [TL, TR, BR, BL]
+  H: null, Hinv: null,
+  pdf: null, pageNum: 1, occ: null,
+  pat: { w: 0, h: 0, x: 0, y: 0, rot: 0, flip: false },  // mm
+  sel: -1,
+};
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (s) Object.assign(S, { unit: s.unit, matW: s.matW, matH: s.matH, corners: s.corners });
+  } catch (_) {}
+}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ unit: S.unit, matW: S.matW, matH: S.matH, corners: S.corners })); } catch (_) {}
+}
+const matMM = () => ({ w: S.matW * MM[S.unit], h: S.matH * MM[S.unit] });
+
+/* ---------------- homography (mat mm -> screen px) ---------------- */
+function solve(A, b) {                      // Gaussian elimination, 8x8
+  const n = b.length;
+  for (let i = 0; i < n; i++) {
+    let p = i;
+    for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r;
+    [A[i], A[p]] = [A[p], A[i]]; [b[i], b[p]] = [b[p], b[i]];
+    for (let r = i + 1; r < n; r++) {
+      const f = A[r][i] / A[i][i];
+      for (let c = i; c < n; c++) A[r][c] -= f * A[i][c];
+      b[r] -= f * b[i];
+    }
+  }
+  const x = new Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    let s = b[i];
+    for (let c = i + 1; c < n; c++) s -= A[i][c] * x[c];
+    x[i] = s / A[i][i];
+  }
+  return x;
+}
+function homography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  return [...solve(A, b), 1];               // row-major 3x3
+}
+function invert3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  return [A, -(b * i - c * h), b * f - c * e,
+          B, a * i - c * g, -(a * f - c * d),
+          C, -(a * h - b * g), a * e - b * d].map((v) => v / det);
+}
+function apply(m, x, y) {
+  const w = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+}
+
+function screenPxPerMM() {                // largest edge scale of the calibrated mat
+  const { w, h } = matMM(), c = S.corners;
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  return Math.max(d(c[0], c[1]) / w, d(c[3], c[2]) / w, d(c[0], c[3]) / h, d(c[1], c[2]) / h);
+}
+
+function defaultCorners() {
+  const { w, h } = matMM();
+  const vw = innerWidth, vh = innerHeight;
+  const s = Math.min(vw * 0.7 / w, vh * 0.7 / h);
+  const x0 = (vw - w * s) / 2, y0 = (vh - h * s) / 2;
+  return [[x0, y0], [x0 + w * s, y0], [x0 + w * s, y0 + h * s], [x0, y0 + h * s]];
+}
+
+function updateTransform() {
+  const { w, h } = matMM();
+  S.H = homography([[0, 0], [w, 0], [w, h], [0, h]], S.corners);
+  S.Hinv = invert3(S.H);
+  const m = S.H;
+  $("mat").style.transform =
+    `matrix3d(${m[0]},${m[3]},0,${m[6]}, ${m[1]},${m[4]},0,${m[7]}, 0,0,1,0, ${m[2]},${m[5]},0,${m[8]})`;
+  S.corners.forEach((p, i) => { handles[i].style.left = p[0] + "px"; handles[i].style.top = p[1] + "px"; });
+  drawGrid(); drawCheck();
+}
+
+/* ---------------- grid + check square (SVG in mm) ---------------- */
+const NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+function drawGrid() {
+  const g = $("grid"), { w, h } = matMM();
+  const show = document.body.classList.contains("calibrating") || $("showGrid").checked;
+  g.innerHTML = ""; g.style.display = show ? "" : "none";
+  g.setAttribute("width", w); g.setAttribute("height", h); g.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const step = MM[S.unit], major = S.unit === "cm" ? 5 : 6;
+  const line = (x1, y1, x2, y2, k) => g.appendChild(svgEl("line", { x1, y1, x2, y2,
+    stroke: "var(--grid)", "stroke-width": k % major === 0 ? 1.2 : 0.5, opacity: k % major === 0 ? 0.9 : 0.5 }));
+  for (let k = 0, x = 0; x <= w + 0.01; k++, x = k * step) line(x, 0, x, h, k);
+  for (let k = 0, y = 0; y <= h + 0.01; k++, y = k * step) line(0, y, w, y, k);
+  g.appendChild(svgEl("rect", { x: 0, y: 0, width: w, height: h, fill: "none", stroke: "var(--handle)", "stroke-width": 2 }));
+}
+function drawCheck() {
+  const g = $("check");
+  g.innerHTML = "";
+  g.style.display = !document.body.classList.contains("calibrating") && $("showCheck").checked ? "" : "none";
+  const x = 20, y = 20, s = 100;  // 10 cm square, 2 cm in from the mat corner
+  g.setAttribute("width", 200); g.setAttribute("height", 200); g.setAttribute("viewBox", "0 0 200 200");
+  g.appendChild(svgEl("rect", { x, y, width: s, height: s, fill: "none", stroke: "var(--accent)", "stroke-width": 0.8 }));
+  for (let i = 0; i <= 10; i++) {
+    const t = i % 5 === 0 ? 5 : 3;
+    g.appendChild(svgEl("line", { x1: x + i * 10, y1: y, x2: x + i * 10, y2: y + t, stroke: "var(--accent)", "stroke-width": 0.6 }));
+    g.appendChild(svgEl("line", { x1: x, y1: y + i * 10, x2: x + t, y2: y + i * 10, stroke: "var(--accent)", "stroke-width": 0.6 }));
+  }
+  const label = svgEl("text", { x: x + 2, y: y + s + 7, fill: "var(--accent)", "font-size": 6, "font-family": "sans-serif" });
+  label.textContent = "10 cm";
+  g.appendChild(label);
+}
+
+/* ---------------- corner handles ---------------- */
+const handles = ["top-left", "top-right", "bottom-right", "bottom-left"].map((name, i) => {
+  const h = document.createElement("div");
+  h.className = "handle"; h.innerHTML = `<span>${name}</span>`;
+  h.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    selectHandle(i); h.setPointerCapture(e.pointerId);
+    const ox = e.clientX - S.corners[i][0], oy = e.clientY - S.corners[i][1];
+    const move = (ev) => { S.corners[i] = [ev.clientX - ox, ev.clientY - oy]; updateTransform(); };
+    const up = () => { h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); save(); };
+    h.addEventListener("pointermove", move); h.addEventListener("pointerup", up);
+  });
+  document.body.appendChild(h);
+  return h;
+});
+function selectHandle(i) { S.sel = i; handles.forEach((h, k) => h.classList.toggle("sel", k === i)); }
+
+/* ---------------- pattern placement ---------------- */
+function updatePattern() {
+  const p = S.pat, el = $("pattern");
+  const cx = p.w / 2, cy = p.h / 2;
+  el.style.transform =
+    `translate(${p.x}px, ${p.y}px) translate(${cx}px, ${cy}px) rotate(${p.rot}deg) scale(${p.flip ? -1 : 1}, 1) translate(${-cx}px, ${-cy}px)`;
+}
+function centerPattern() {
+  const { w, h } = matMM();
+  S.pat.x = (w - S.pat.w) / 2; S.pat.y = (h - S.pat.h) / 2; updatePattern();
+}
+
+/* ---------------- PDF ---------------- */
+async function openPdf(file) {
+  status("Opening " + file.name + "…");
+  try {
+    await workerReady;
+    const data = new Uint8Array(await file.arrayBuffer());
+    S.pdf = await pdfjsLib.getDocument({ data }).promise;
+    S.occ = await S.pdf.getOptionalContentConfig();
+    const sel = $("page"); sel.innerHTML = "";
+    for (let i = 1; i <= S.pdf.numPages; i++) sel.add(new Option(`Page ${i} of ${S.pdf.numPages}`, i));
+    // projector files are usually the single largest page
+    let best = 1, bestArea = 0;
+    for (let i = 1; i <= S.pdf.numPages; i++) {
+      const v = (await S.pdf.getPage(i)).getViewport({ scale: 1 });
+      if (v.width * v.height > bestArea) { bestArea = v.width * v.height; best = i; }
+    }
+    sel.value = best; S.pageNum = best;
+    buildLayers();
+    document.body.classList.add("has-pdf");
+    await renderPage(true);
+  } catch (err) {
+    status("Could not open this PDF: " + err.message);
+  }
+}
+
+function buildLayers() {
+  const box = $("layers"); box.innerHTML = "";
+  const groups = S.occ ? S.occ.getGroups() : null;
+  const ids = groups ? Object.keys(groups) : [];
+  $("layersBox").style.display = ids.length ? "" : "none";
+  for (const id of ids) {
+    const g = groups[id];
+    const lab = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = g.visible;
+    cb.onchange = () => { S.occ.setVisibility(id, cb.checked); renderPage(false); };
+    lab.append(cb, document.createTextNode(g.name || id));
+    box.append(lab);
+  }
+}
+
+let renderTask = null;
+async function renderPage(recenter) {
+  const page = await S.pdf.getPage(S.pageNum);
+  const base = page.getViewport({ scale: 1 });
+  const wMM = base.width * PT_MM, hMM = base.height * PT_MM;
+  // Canvas pixels per mm: match what the projector actually shows (a bit above it).
+  // Rendering much denser and letting the GPU shrink it makes thin lines break up.
+  const q = Math.min(Math.sqrt(MAX_CANVAS_PX / (wMM * hMM)), Math.max(1, screenPxPerMM() * (devicePixelRatio || 1) * 1.25));
+  const viewport = page.getViewport({ scale: q * PT_MM });   // q px per mm == q*PT_MM px per point
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(viewport.width); canvas.height = Math.floor(viewport.height);
+  canvas.style.width = wMM + "px"; canvas.style.height = hMM + "px";
+  if (renderTask) renderTask.cancel();
+  status("Rendering…");
+  renderTask = page.render({
+    canvasContext: canvas.getContext("2d"), viewport,
+    background: "#ffffff",
+    optionalContentConfigPromise: Promise.resolve(S.occ),
+  });
+  try { await renderTask.promise; } catch (e) { if (e.name === "RenderingCancelledException") return; throw e; }
+  $("pattern").replaceChildren(canvas);
+  const sizeChanged = Math.abs(S.pat.w - wMM) > 0.1 || Math.abs(S.pat.h - hMM) > 0.1;
+  S.pat.w = wMM; S.pat.h = hMM;
+  if (recenter || sizeChanged) centerPattern(); else updatePattern();
+  status(`Page size ${(wMM / 10).toFixed(1)} × ${(hMM / 10).toFixed(1)} cm`);
+}
+
+function status(t) { $("status").textContent = t; }
+
+/* ---------------- dragging the pattern ---------------- */
+$("stage").addEventListener("pointerdown", (e) => {
+  if (document.body.classList.contains("calibrating") || !S.pdf) return;
+  const st = $("stage"); st.setPointerCapture(e.pointerId); st.classList.add("dragging");
+  const [mx0, my0] = apply(S.Hinv, e.clientX, e.clientY);
+  const x0 = S.pat.x, y0 = S.pat.y;
+  const move = (ev) => {
+    const [mx, my] = apply(S.Hinv, ev.clientX, ev.clientY);
+    S.pat.x = x0 + mx - mx0; S.pat.y = y0 + my - my0; updatePattern();
+  };
+  const up = () => { st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.classList.remove("dragging"); };
+  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up);
+});
+
+/* ---------------- controls ---------------- */
+function setMode(cal) {
+  document.body.classList.toggle("calibrating", cal);
+  $("tabCal").classList.toggle("on", cal); $("tabProj").classList.toggle("on", !cal);
+  $("stage").classList.toggle("drag-pattern", !cal);
+  if (!cal) selectHandle(-1);
+  drawGrid(); drawCheck();
+}
+function readMat() {
+  const w = parseFloat($("matW").value), h = parseFloat($("matH").value);
+  if (w > 0 && h > 0) { S.matW = w; S.matH = h; S.unit = $("unit").value; updateTransform(); save(); }
+}
+$("matW").oninput = $("matH").oninput = readMat;
+$("unit").onchange = () => {   // keep the same physical size when switching units
+  const f = MM[S.unit] / MM[$("unit").value];
+  $("matW").value = +(S.matW * f).toFixed(1); $("matH").value = +(S.matH * f).toFixed(1); readMat();
+};
+$("resetCal").onclick = () => { S.corners = defaultCorners(); updateTransform(); save(); };
+$("tabCal").onclick = () => setMode(true);
+$("tabProj").onclick = $("doneCal").onclick = () => { setMode(false); if (S.pdf) renderPage(false); };
+const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+$("fullscreen").onclick = $("fullscreen2").onclick = fs;
+$("showPanel").onclick = () => $("panel").classList.remove("hidden");
+
+const drop = $("drop");
+$("file").onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
+["dragenter", "dragover"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+addEventListener("drop", (e) => {
+  const f = e.dataTransfer.files[0];
+  if (f) { setMode(false); openPdf(f); }
+});
+$("page").onchange = (e) => { S.pageNum = +e.target.value; renderPage(true); };
+$("rotL").onclick = () => { S.pat.rot -= 90; updatePattern(); };
+$("rotR").onclick = () => { S.pat.rot += 90; updatePattern(); };
+$("flipH").onclick = () => { S.pat.flip = !S.pat.flip; updatePattern(); };
+$("center").onclick = centerPattern;
+$("mode").onchange = (e) => document.body.classList.toggle("dark", e.target.value === "dark");
+$("showGrid").onchange = drawGrid;
+$("showCheck").onchange = drawCheck;
+
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" || e.target.tagName === "SELECT") return;
+  const k = e.key;
+  if (k === "h" || k === "H") { $("panel").classList.toggle("hidden"); return; }
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const cal = document.body.classList.contains("calibrating");
+  if (arrows[k]) {
+    e.preventDefault();
+    const [dx, dy] = arrows[k], step = e.shiftKey ? 10 : 1;
+    if (cal && S.sel >= 0) { S.corners[S.sel][0] += dx * step; S.corners[S.sel][1] += dy * step; updateTransform(); save(); }
+    else if (!cal) { S.pat.x += dx * step; S.pat.y += dy * step; updatePattern(); }
+    return;
+  }
+  if (cal) {
+    if (k === "Tab") { e.preventDefault(); selectHandle((S.sel + 1) % 4); }
+    return;
+  }
+  if (k === "q" || k === "Q") $("rotL").click();
+  if (k === "e" || k === "E") $("rotR").click();
+  if (k === "f" || k === "F") $("flipH").click();
+});
+
+/* ---------------- start ---------------- */
+load();
+$("matW").value = S.matW; $("matH").value = S.matH; $("unit").value = S.unit;
+if (!S.corners || S.corners.length !== 4) S.corners = defaultCorners();
+updateTransform();
+setMode(true);
+</script>
+</body>
+</html>
