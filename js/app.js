@@ -1,0 +1,396 @@
+// Pleats Projector app. Everything inside #mat is laid out in millimetres; the
+// calibration homography maps mat millimetres onto projector pixels.
+"use strict";
+(() => {
+const { geo, store, render } = PP;
+const $ = (id) => document.getElementById(id);
+const MM = { cm: 10, in: 25.4 };
+const body = document.body;
+
+/* ================= state ================= */
+const S = {
+  cal: null,          // saved calibration: {unit, matW, matH, corners, screen:{w,h,fullscreen}, savedAt}
+  edit: null,         // calibration being edited (same shape), null when projecting
+  H: null, Hinv: null,
+  pdf: null, pageNum: 1, occ: null, layerGroups: [],
+  pat: { w: 0, h: 0, x: 0, y: 0, rot: 0, flip: false },
+  view: { mode: "dark", color: "#ffe66d", weight: 0, grid: false, check: true },
+  sel: -1, blank: false, warnDismissed: false,
+};
+
+const active = () => S.edit || S.cal;
+const matMM = (c = active()) => ({ w: c.matW * MM[c.unit], h: c.matH * MM[c.unit] });
+const screenNow = () => ({ w: innerWidth, h: innerHeight, fullscreen: !!document.fullscreenElement });
+
+function defaultCorners(c) {
+  const { w, h } = matMM(c);
+  const s = Math.min(innerWidth * 0.7 / w, innerHeight * 0.7 / h);   // keeps the mat's aspect (PP #347)
+  const x0 = (innerWidth - w * s) / 2, y0 = (innerHeight - h * s) / 2;
+  return [[x0, y0], [x0 + w * s, y0], [x0 + w * s, y0 + h * s], [x0, y0 + h * s]];
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/* ================= calibration ================= */
+function setCorners(corners) {
+  // Refuse crossed, concave or tiny shapes instead of blanking the grid (PP #360, #363)
+  const H = geo.isGoodQuad(corners) && geo.homography(
+    [[0, 0], [matMM().w, 0], [matMM().w, matMM().h], [0, matMM().h]], corners);
+  if (!H) { flashBad(); return false; }
+  active().corners = corners;
+  S.H = H; S.Hinv = geo.invert3(H);
+  $("mat").style.transform = geo.cssMatrix(H);
+  corners.forEach((p, i) => { handles[i].style.left = p[0] + "px"; handles[i].style.top = p[1] + "px"; });
+  drawGrid(); drawCheck(); placeWarning();
+  return true;
+}
+let badTimer;
+function flashBad() {
+  body.classList.add("bad-quad");
+  $("calMsg").textContent = "Corners must stay in order: top-left, top-right, bottom-right, bottom-left.";
+  clearTimeout(badTimer);
+  badTimer = setTimeout(() => { body.classList.remove("bad-quad"); $("calMsg").textContent = ""; }, 1600);
+}
+
+function startCalibrating() {
+  S.edit = clone(S.cal || { unit: "cm", matW: 90, matH: 60, corners: null });
+  if (!S.edit.corners) S.edit.corners = defaultCorners(S.edit);
+  $("matW").value = S.edit.matW; $("matH").value = S.edit.matH; $("unit").value = S.edit.unit;
+  $("cancelCal").hidden = !S.cal;
+  setMode(true);
+  setCorners(S.edit.corners);
+}
+function saveCalibration() {
+  S.edit.screen = screenNow(); S.edit.savedAt = new Date().toISOString();
+  S.cal = S.edit; S.edit = null; S.warnDismissed = false;
+  store.set("calibration", S.cal);
+  setMode(false);
+  setCorners(S.cal.corners);
+  if (S.pdf) renderPage();
+}
+function cancelCalibration() {          // puts the previous calibration back (PP #436, #312)
+  S.edit = null; setMode(false); setCorners(S.cal.corners);
+}
+
+// Has the screen changed since calibrating? (PP #309, #280, #429, #203)
+function mismatch() {
+  if (!S.cal || S.edit || !S.cal.screen) return null;
+  const was = S.cal.screen, now = screenNow();
+  if (Math.abs(was.w - now.w) <= 2 && Math.abs(was.h - now.h) <= 2) return null;
+  const fmt = (s) => `${s.w}×${s.h}${s.fullscreen ? " full screen" : " window"}`;
+  return { was, now, text: `Calibrated at ${fmt(was)}, now ${fmt(now)}.` , fsFix: was.fullscreen && !now.fullscreen };
+}
+function placeWarning() {
+  const m = mismatch();
+  body.classList.toggle("mismatch", !!m);
+  const box = $("warn");
+  $("warnDot").hidden = !m;
+  $("panelWarn").hidden = !m;
+  if (m) $("panelWarnText").textContent = m.text + " Sizes on the table are not reliable.";
+  if (!m || S.warnDismissed) { box.hidden = true; drawCheck(); return; }
+  $("warnText").textContent = m.text;
+  $("warnFs").hidden = !m.fsFix;
+  box.hidden = false;
+  // centre of the mat, so it is on the table even if the projection spills over (PP #345)
+  const { w, h } = matMM();
+  let [x, y] = geo.apply(S.H, w / 2, h / 2);
+  x = Math.min(Math.max(x, 170), innerWidth - 170); y = Math.min(Math.max(y, 80), innerHeight - 80);
+  box.style.left = x + "px"; box.style.top = y + "px";
+  drawCheck();
+}
+
+/* ================= grid + check square (SVG in mm) ================= */
+const NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+function drawGrid() {
+  const g = $("grid"), c = active(), { w, h } = matMM();
+  g.innerHTML = ""; g.style.display = (S.edit || S.view.grid) ? "" : "none";
+  g.setAttribute("width", w); g.setAttribute("height", h); g.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const step = MM[c.unit], major = c.unit === "cm" ? 5 : 6;
+  const line = (x1, y1, x2, y2, k) => g.appendChild(svgEl("line", { x1, y1, x2, y2, class: k % major ? "minor" : "major" }));
+  for (let k = 0; k * step <= w + 0.01; k++) line(k * step, 0, k * step, h, k);
+  for (let k = 0; k * step <= h + 0.01; k++) line(0, k * step, w, k * step, k);
+  g.appendChild(svgEl("rect", { x: 0, y: 0, width: w, height: h, class: "edge" }));
+}
+function drawCheck() {
+  const g = $("check");
+  g.innerHTML = "";
+  g.style.display = !S.edit && S.view.check ? "" : "none";
+  g.classList.toggle("off", body.classList.contains("mismatch"));
+  const x = 20, y = 20, s = 100;   // 10 cm square, 2 cm in from the mat corner
+  g.setAttribute("width", 200); g.setAttribute("height", 200); g.setAttribute("viewBox", "0 0 200 200");
+  g.appendChild(svgEl("rect", { x, y, width: s, height: s, fill: "none", "stroke-width": 0.8 }));
+  for (let i = 0; i <= 10; i++) {
+    const t = i % 5 === 0 ? 5 : 3;
+    g.appendChild(svgEl("line", { x1: x + i * 10, y1: y, x2: x + i * 10, y2: y + t, "stroke-width": 0.6 }));
+    g.appendChild(svgEl("line", { x1: x, y1: y + i * 10, x2: x + t, y2: y + i * 10, "stroke-width": 0.6 }));
+  }
+  const label = svgEl("text", { x: x + 2, y: y + s + 7, "font-size": 6, "font-family": "sans-serif" });
+  label.textContent = body.classList.contains("mismatch") ? "10 cm? recalibrate" : "10 cm";
+  g.appendChild(label);
+}
+
+/* ================= corner handles ================= */
+const handles = ["top-left", "top-right", "bottom-right", "bottom-left"].map((name, i) => {
+  const h = document.createElement("div");
+  h.className = "handle"; h.innerHTML = `<span>${name}</span>`;
+  h.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    selectHandle(i); h.setPointerCapture(e.pointerId);
+    const c0 = active().corners[i], ox = e.clientX - c0[0], oy = e.clientY - c0[1];
+    const move = (ev) => {
+      const next = active().corners.map((p) => p.slice());
+      next[i] = [ev.clientX - ox, ev.clientY - oy];
+      setCorners(next);
+    };
+    const up = () => { h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); };
+    h.addEventListener("pointermove", move); h.addEventListener("pointerup", up);
+  });
+  document.body.appendChild(h);
+  return h;
+});
+function selectHandle(i) { S.sel = i; handles.forEach((h, k) => h.classList.toggle("sel", k === i)); }
+
+/* ================= pattern placement ================= */
+function updatePattern() {
+  const p = S.pat, cx = p.w / 2, cy = p.h / 2;
+  $("pattern").style.transform =
+    `translate(${p.x}px, ${p.y}px) translate(${cx}px, ${cy}px) rotate(${p.rot}deg) scale(${p.flip ? -1 : 1}, 1) translate(${-cx}px, ${-cy}px)`;
+}
+function resetPosition() {     // position, rotation and mirror (PP #409)
+  const { w, h } = matMM();
+  Object.assign(S.pat, { x: (w - S.pat.w) / 2, y: (h - S.pat.h) / 2, rot: 0, flip: false });
+  updatePattern();
+}
+
+/* ================= PDF ================= */
+const workerReady = PP.workerReady || Promise.resolve();
+async function openPdf(file) {
+  status("Opening " + file.name + "…");
+  try {
+    await workerReady;
+    const data = new Uint8Array(await file.arrayBuffer());
+    S.pdf = await pdfjsLib.getDocument({ data }).promise;
+    S.occ = await S.pdf.getOptionalContentConfig();
+    const sel = $("page"); sel.innerHTML = "";
+    let best = 1, bestArea = 0;
+    for (let i = 1; i <= S.pdf.numPages; i++) {
+      sel.add(new Option(`Page ${i} of ${S.pdf.numPages}`, i));
+      const v = (await S.pdf.getPage(i)).getViewport({ scale: 1 });
+      if (v.width * v.height > bestArea) { bestArea = v.width * v.height; best = i; }
+    }
+    sel.value = best; S.pageNum = best;   // projector files are usually the largest page
+    buildLayers();
+    body.classList.add("has-pdf");
+    S.pat.w = 0;
+    await renderPage();
+  } catch (err) {
+    status("Could not open this PDF: " + err.message);
+  }
+}
+
+// Layers with the same name are one toggle (PP #104); the PDF's own default
+// on/off state is kept (PP #412, #339).
+function buildLayers() {
+  const box = $("layers"); box.innerHTML = "";
+  const groups = S.occ ? S.occ.getGroups() || {} : {};
+  const byName = new Map();
+  for (const id of Object.keys(groups)) {
+    const name = (groups[id].name || id).trim();
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(id);
+  }
+  S.layerGroups = [...byName].map(([name, ids]) => ({ name, ids }));
+  $("layersBox").style.display = S.layerGroups.length ? "" : "none";
+  for (const g of S.layerGroups) {
+    const lab = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = g.ids.some((id) => groups[id].visible);
+    cb.onchange = () => { g.ids.forEach((id) => S.occ.setVisibility(id, cb.checked)); renderPage(); };
+    lab.append(cb, document.createTextNode(" " + g.name));
+    box.append(lab);
+  }
+}
+function setAllLayers(on) {
+  for (const g of S.layerGroups) g.ids.forEach((id) => S.occ.setVisibility(id, on));
+  $("layers").querySelectorAll("input").forEach((cb) => (cb.checked = on));
+  renderPage();
+}
+
+function screenPxPerMM() {
+  const { w, h } = matMM(), c = active().corners;
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  return Math.max(d(c[0], c[1]) / w, d(c[3], c[2]) / w, d(c[0], c[3]) / h, d(c[1], c[2]) / h);
+}
+
+let current = null, renderTimer;
+function renderPage() {                 // debounced: sliders fire many times
+  clearTimeout(renderTimer);
+  return new Promise((ok) => { renderTimer = setTimeout(() => doRender().then(ok, ok), 60); });
+}
+async function doRender() {
+  if (!S.pdf) return;
+  const page = await S.pdf.getPage(S.pageNum);
+  const v = S.view, one = v.mode === "one";
+  // Render a bit denser than the projector shows: much denser and the GPU drops thin lines.
+  const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25;
+  if (current) current.task.cancel();
+  status("Rendering…");
+  const r = current = await render.renderPage(page, {
+    pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null,
+  });
+  try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
+  if (r !== current) return;
+  $("pattern").replaceChildren(r.canvas);
+  const first = S.pat.w === 0;
+  S.pat.w = r.wMM; S.pat.h = r.hMM;
+  if (first) resetPosition(); else updatePattern();
+  status(`Page size ${(r.wMM / 10).toFixed(1)} × ${(r.hMM / 10).toFixed(1)} cm`);
+}
+function status(t) { $("status").textContent = t; }
+
+/* ================= display ================= */
+function applyView() {
+  const v = S.view;
+  body.classList.toggle("invert", v.mode === "dark");
+  $("colorRow").hidden = v.mode !== "one";
+  $("weightVal").textContent = v.weight ? `+${v.weight} px` : "original";
+  document.querySelectorAll("#colorRow button").forEach((b) => b.classList.toggle("on", b.dataset.c === v.color));
+  store.set("view", v);
+  if (active()) { drawGrid(); drawCheck(); }
+}
+
+/* ================= modes ================= */
+function setMode(cal) {
+  body.classList.toggle("calibrating", cal);
+  $("tabCal").classList.toggle("on", cal); $("tabProj").classList.toggle("on", !cal);
+  $("stage").classList.toggle("drag-pattern", !cal);
+  if (!cal) selectHandle(-1);
+  wakeLock(!cal);
+  if (S.H) { drawGrid(); drawCheck(); placeWarning(); }
+}
+
+// Keep the screen on while cutting (PP #335)
+let lock = null;
+async function wakeLock(on) {
+  try {
+    if (on && !lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => (lock = null); }
+    if (!on && lock) { await lock.release(); lock = null; }
+  } catch (_) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !S.edit) wakeLock(true); });
+
+function setBlank(on) { S.blank = on; body.classList.toggle("blank", on); }
+
+/* ================= dragging the pattern ================= */
+$("stage").addEventListener("pointerdown", (e) => {
+  if (S.edit || !S.pdf) return;
+  const st = $("stage"); st.setPointerCapture(e.pointerId); st.classList.add("dragging");
+  const [mx0, my0] = geo.apply(S.Hinv, e.clientX, e.clientY);
+  const x0 = S.pat.x, y0 = S.pat.y;
+  const move = (ev) => {
+    const [mx, my] = geo.apply(S.Hinv, ev.clientX, ev.clientY);
+    S.pat.x = x0 + mx - mx0; S.pat.y = y0 + my - my0; updatePattern();
+  };
+  const up = () => { st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.classList.remove("dragging"); };
+  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up);
+});
+
+/* ================= controls ================= */
+function readMat() {
+  const w = parseFloat($("matW").value), h = parseFloat($("matH").value);
+  if (!(w > 0 && h > 0)) return;
+  const e = S.edit, prev = clone(e);
+  Object.assign(e, { matW: w, matH: h, unit: $("unit").value });
+  if (!setCorners(e.corners)) Object.assign(e, prev);
+}
+$("matW").oninput = $("matH").oninput = readMat;
+$("unit").onchange = () => {    // same physical size when switching units
+  const f = MM[S.edit.unit] / MM[$("unit").value];
+  $("matW").value = +(S.edit.matW * f).toFixed(2); $("matH").value = +(S.edit.matH * f).toFixed(2); readMat();
+};
+$("resetCal").onclick = () => setCorners(defaultCorners(S.edit));
+$("saveCal").onclick = $("tabProj").onclick = () => S.edit && saveCalibration();
+$("cancelCal").onclick = cancelCalibration;
+$("tabCal").onclick = () => !S.edit && startCalibrating();
+$("warnRecal").onclick = $("panelRecal").onclick = startCalibrating;
+$("warnLater").onclick = () => { S.warnDismissed = true; placeWarning(); };   // PP #393: never a blocker
+const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
+$("warnFs").onclick = toggleFs;
+document.querySelectorAll(".fs").forEach((b) => (b.onclick = toggleFs));
+$("showPanel").onclick = () => $("panel").classList.remove("hidden");
+$("hidePanel").onclick = () => $("panel").classList.add("hidden");
+addEventListener("resize", () => { placeWarning(); if (S.edit) setCorners(S.edit.corners); });
+document.addEventListener("fullscreenchange", placeWarning);
+
+const drop = $("drop");
+$("file").onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
+["dragenter", "dragover"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f && !S.edit) openPdf(f); });
+$("page").onchange = (e) => { S.pageNum = +e.target.value; S.pat.w = 0; renderPage(); };
+$("allOn").onclick = () => setAllLayers(true);
+$("allOff").onclick = () => setAllLayers(false);
+$("rotL").onclick = () => { S.pat.rot -= 90; updatePattern(); };
+$("rotR").onclick = () => { S.pat.rot += 90; updatePattern(); };
+$("flipH").onclick = () => { S.pat.flip = !S.pat.flip; updatePattern(); };
+$("center").onclick = resetPosition;
+$("mode").onchange = (e) => { S.view.mode = e.target.value; applyView(); renderPage(); };
+$("weight").oninput = (e) => { S.view.weight = +e.target.value; applyView(); renderPage(); };
+document.querySelectorAll("#colorRow button").forEach((b) => (b.onclick = () => { S.view.color = b.dataset.c; applyView(); renderPage(); }));
+$("showGrid").onchange = (e) => { S.view.grid = e.target.checked; applyView(); };
+$("showCheck").onchange = (e) => { S.view.check = e.target.checked; applyView(); };
+$("blank").onclick = () => setBlank(!S.blank);
+
+addEventListener("keydown", (e) => {
+  const t = e.target;
+  if ((t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "range") || t.tagName === "SELECT") return;
+  const k = e.key;
+  if (k === "h" || k === "H") { $("panel").classList.toggle("hidden"); return; }
+  if (k === "b" || k === "B") { setBlank(!S.blank); return; }     // PP #184
+  if (S.blank) return;
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (arrows[k]) {
+    e.preventDefault();
+    const [dx, dy] = arrows[k];
+    if (S.edit) {
+      if (S.sel < 0) return;
+      const step = e.shiftKey ? 10 : 1;
+      const next = S.edit.corners.map((p) => p.slice());
+      next[S.sel][0] += dx * step; next[S.sel][1] += dy * step;
+      setCorners(next);
+    } else {
+      // 1 mm, or 1/16 inch for inch users (PP #414); Shift = 10 mm or 1/2 inch
+      const inch = S.cal.unit === "in", step = e.shiftKey ? (inch ? 12.7 : 10) : (inch ? 25.4 / 16 : 1);
+      S.pat.x += dx * step; S.pat.y += dy * step; updatePattern();
+    }
+    return;
+  }
+  if (S.edit) {
+    if (k === "Tab") { e.preventDefault(); selectHandle(((S.sel < 0 ? 0 : S.sel) + (e.shiftKey ? 3 : 1)) % 4); }  // PP #183
+    if (k === "Enter") saveCalibration();
+    if (k === "Escape" && S.cal) cancelCalibration();
+    return;
+  }
+  if (k === "q" || k === "Q") $("rotL").click();
+  if (k === "e" || k === "E") $("rotR").click();
+  if (k === "f" || k === "F") $("flipH").click();
+});
+
+/* ================= start ================= */
+S.view = Object.assign(S.view, store.get("view", {}));
+$("mode").value = S.view.mode; $("weight").value = S.view.weight;
+$("showGrid").checked = S.view.grid; $("showCheck").checked = S.view.check;
+applyView();
+S.cal = store.get("calibration");
+if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal.corners)) {
+  setMode(false); setCorners(S.cal.corners);
+} else {
+  S.cal = null; startCalibrating();
+}
+
+PP.app = { S, openPdf, setCorners, saveCalibration, startCalibrating, renderPage, mismatch };   // for tests
+})();

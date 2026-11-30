@@ -1,0 +1,93 @@
+# Lessons from Pattern Projector's issue tracker
+
+[Pattern Projector](https://github.com/Pattern-Projector/pattern-projector) (MIT) is the best-known free projector app. Its issue tracker is a record of what goes wrong for real sewists. This file maps every **open** issue (54, as of 2026-11-30) and the relevant **closed** ones to what Pleats Projector does about it.
+
+Status:
+
+- **design**: avoided by how this app is built
+- **done**: handled in this repo
+- **planned**: on the roadmap, not built yet
+- **n/a**: does not apply (feature we don't have, e.g. PDF export)
+- **untested**: handled in code, not yet tried on that device or browser
+
+## Calibration accuracy (the bugs that waste fabric)
+
+| Issue | Complaint | Pleats Projector | Status |
+|---|---|---|---|
+| #309 #280 #429 #203 | Calibration silently wrong after the window, full-screen state or casting changes the screen size | Calibration stores the window size and full-screen state with the corners. On any mismatch a warning appears and the check square turns red | done |
+| #393 | Can't set up the PDF on the laptop screen because the calibration warning blocks it | The warning is a banner, never a blocker. It can be dismissed and stays as a red dot on the panel. Better: use the separate control window | done |
+| #345 | Warning is off-screen when the projection spills past the table | The warning is drawn in the centre of the calibrated mat | done |
+| #360 | Grid goes blank when corners are crossed or concave | Corners that would make a concave or crossed shape are refused while dragging, and the outline turns red | done |
+| #436 | No way to cancel a calibration and get the old one back | Calibrate has "Save" and "Cancel"; Cancel restores the previous corners | done |
+| #312 | Reset doesn't save | Reset is a normal edit: saved with Save, undone with Cancel | done |
+| #347 | Default corners ignore the mat's aspect ratio | Default corners use the mat's width and height | done |
+| #187 #183 | Selected corner not obvious; no Shift-Tab | Selected corner is filled; Tab / Shift-Tab cycle corners | done |
+| #334 #114 | Whole page moves or corners reset while dragging on iPad / during refresh | `touch-action: none` on the stage, calibration only changes on pointer events | done, iPad untested |
+| #231 #140 #218 | Help getting corners square | Planned: show the measured diagonal difference while calibrating | planned |
+| #436 (lens) | Barrel / pincushion distortion that 4 corners can't fix | Planned: one radial lens-correction slider applied on top of the homography | planned |
+| #372 | Auto calibration | Planned: calibrate from a phone photo of projected markers | planned |
+| #363 | "LU matrix is singular" crash | Degenerate corners are refused before solving | done |
+
+## Rendering and lines
+
+| Issue | Complaint | Pleats Projector | Status |
+|---|---|---|---|
+| #418 #402 #202 #195 #325 | Inverting colours makes muddy browns; thicker lines break dashed lines or blank the screen | Line weight and colour are applied as vector settings while pdf.js draws (stroke width floor, single colour), not by post-processing pixels | done |
+| #265 #314 #386 | Choppy or blurry lines with UST projectors or when magnifying | The PDF is redrawn at the resolution the projector actually shows. Previously found here too: rendering too dense made thin lines break up | done |
+| #192 #410 #264 | Canvas memory crashes on Safari and Android with big patterns | Canvas size is capped (16 MP) and drawn once, no stacks of canvases | design, Safari untested |
+| #318 #400 | Hover text from hidden layers | No text layer is drawn | design |
+| #412 #339 #104 #50 | Layers that are OFF by default show anyway; duplicate or nested layers | pdf.js reads the PDF's own default layer state. Layers with the same name are grouped into one toggle | done |
+| #315 #133 | PDFs load rotated or vanish on rotate | Page `/Rotate` is honoured by pdf.js; pattern rotation is a CSS transform, no re-render | done |
+| #230 #172 #98 | Large or text-heavy PDFs slow or won't open | Rendering is cancellable and happens once per change | design |
+
+## Moving, scaling, measuring
+
+| Issue | Complaint | Pleats Projector | Status |
+|---|---|---|---|
+| #414 | 1/4" nudge too big | Arrow = 1 mm (1/16" in inches), Shift = 10 mm (1/2") | done |
+| #355 #427 | Scaling jumps away from the centre | Planned: scale about the centre of the mat | planned |
+| #376 | Scale should be a percentage | Planned: scale shown in % | planned |
+| #248 | Fix scale by measuring a known length | Planned: measure tool can set the scale from a known length | planned |
+| #361 #403 #249 #370 #381 | Line tool: type a length, keep direction when dragging, inaccurate when zoomed, hard to tap | Planned: measure tool in mat millimetres (never screen pixels), editable length | planned |
+| #301 #378 | Measure lines lost between sessions or after stitching changes | Planned: lines stored per project in pattern coordinates | planned |
+| #256 #379 #91 | Overview / zoom-out box often wrong after rotating | Planned: overview in the control window | planned |
+| #409 | Reset doesn't reset rotation | "Reset position" resets position, rotation and mirror | done |
+| #184 | Shortcut to blank the screen | `B` blanks the projection | done |
+
+## Working setup: screens, windows, saving
+
+| Issue | Complaint | Pleats Projector | Status |
+|---|---|---|---|
+| #416 #393 #415 #88 #276 #310 | Menus sit on the projection, get cut off at the top, or cover the corners | Planned: separate control window on the laptop screen; the projector window shows only the pattern | planned |
+| #272 #215 #327 #436 #129 #150 | Layers, position, stitching lost on reload or next day; file won't reopen | Planned: projects saved in the browser (IndexedDB) with position, layers, stitching, line settings | planned |
+| #398 #229 | Calibration presets for different setups | Planned: named calibrations | planned |
+| #335 | Projector sleeps while cutting | Screen wake lock while projecting | done, iPad untested |
+| #309 #373 #188 #269 #213 #385 | Full screen quirks (F11 vs button, iOS) | The app checks the real window size, not how full screen was entered | done |
+| #404 | White borders on iPhone PWA | `viewport-fit=cover` | done, untested |
+| #348 | Landing colours ignore dark mode | The app is always dark: it's projected | design |
+
+## Stitching multi-page PDFs
+
+| Issue | Complaint | Pleats Projector | Status |
+|---|---|---|---|
+| (core gap) | A4 / Letter patterns must be tiled | Planned: rows × columns, trim margins, skip pages | planned |
+| #142 #179 #233 #166 #251 | Different margins, overlap direction, keyboard in inputs, measuring overlap | Planned with the stitch feature | planned |
+| #380 | Context menu on long-press increment buttons (Chrome OS) | Steppers will suppress `contextmenu` | planned |
+
+## Platforms and install
+
+| Issue | Complaint | Pleats Projector | Status |
+|---|---|---|---|
+| #358 #424 #322 #336 | Safari / iPad errors and crashes | Plain pdf.js, no framework, no service worker | untested |
+| #428 #243 | PDFs won't open / chunk load errors | One HTML file, no chunks; works offline from disk | design |
+| #186 #210 | Offline support depends on a service worker | Works offline by opening `index.html` | design |
+| #349 #368 #388 #267 #263 | PWA install button problems | No install button. Planned: optional manifest | n/a |
+
+## Not applicable (features we don't have)
+
+| Issue | Topic |
+|---|---|
+| #305 #320 #382 #426 #356 | Exporting stitched PDFs (pdf-lib bugs) |
+| #319 | Mixing several patterns in one projection: out of scope for now |
+| #432 #423 | SVG layers: will matter when SVG import lands (planned: any top-level `<g>` becomes a layer) |
+| #51 | Test PDFs: `tools/make-test-pdf.py` builds them |

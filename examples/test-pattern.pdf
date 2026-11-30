@@ -1,15 +1,15 @@
 %PDF-1.5
 1 0 obj
-<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << /Order [5 0 R 6 0 R] /ON [5 0 R 6 0 R] >> >> >>
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 8 0 R] /D << /Order [5 0 R 6 0 R 8 0 R] /ON [5 0 R 6 0 R] /OFF [8 0 R] >> >> >>
 endobj
 2 0 obj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1700.787 1133.858] /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> /Properties << /S 5 0 R /M 6 0 R >> >> >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1700.787 1133.858] /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> /Properties << /S 5 0 R /M 6 0 R /N 8 0 R >> >> >>
 endobj
 4 0 obj
-<< /Length 2648 >>
+<< /Length 2868 >>
 stream
 0 G 0 g 1.2 w
 113.386 737.008 283.465 283.465 re S
@@ -73,6 +73,9 @@ BT /F1 10 Tf 1250.079 532.913 Td (40 cm) Tj ET
 1502.362 566.929 m 1502.362 575.433 l S
 1530.709 566.929 m 1530.709 595.276 l S
 BT /F1 10 Tf 1533.543 532.913 Td (50 cm) Tj ET
+0 0.6 0 RG 0.4 w [6 4] 0 d
+566.929 396.850 m 1587.402 396.850 l S
+[] 0 d
 /OC /S BDC
 1 0 0 RG 1.5 w
 566.929 680.315 425.197 340.157 re S
@@ -82,6 +85,11 @@ EMC
 0 0 1 RG 1.5 w
 538.583 651.969 481.890 396.850 re S
 0 0 1 rg BT /F1 14 Tf 850.394 646.299 Td (Size M) Tj ET
+EMC
+/OC /N BDC
+0.5 0 0.5 RG 1 w
+1133.858 113.386 425.197 170.079 re S
+0.5 0 0.5 rg BT /F1 12 Tf 1139.528 136.063 Td (Notes (off by default)) Tj ET
 EMC
 endstream
 endobj
@@ -94,18 +102,22 @@ endobj
 7 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
 endobj
+8 0 obj
+<< /Type /OCG /Name (Notes) >>
+endobj
 xref
-0 8
+0 9
 0000000000 65535 f 
 0000000009 00000 n 
-0000000146 00000 n 
-0000000203 00000 n 
-0000000375 00000 n 
-0000003074 00000 n 
-0000003121 00000 n 
-0000003168 00000 n 
+0000000171 00000 n 
+0000000228 00000 n 
+0000000409 00000 n 
+0000003328 00000 n 
+0000003375 00000 n 
+0000003422 00000 n 
+0000003492 00000 n 
 trailer
-<< /Size 8 /Root 1 0 R >>
+<< /Size 9 /Root 1 0 R >>
 startxref
-3238
+3538
 %%EOF

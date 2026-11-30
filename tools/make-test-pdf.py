@@ -36,17 +36,24 @@ for i in range(0, 51):
 
 size_s = "1 0 0 RG 1.5 w\n" + rect(200, 40, 150, 120) + "1 0 0 rg " + text(202, 172, 14, "Size S")
 size_m = "0 0 1 RG 1.5 w\n" + rect(190, 30, 170, 140) + "0 0 1 rg " + text(300, 172, 14, "Size M")
-content = (base + "/OC /S BDC\n" + size_s + "EMC\n" + "/OC /M BDC\n" + size_m + "EMC\n").encode()
+# a dashed thin cutting line, to check that thicker lines keep their dashes
+dashed = "0 0.6 0 RG 0.4 w [6 4] 0 d\n" + line(200, 260, 560, 260) + "[] 0 d\n"
+# a layer that is OFF by default in the PDF: must stay hidden until switched on
+notes = "0.5 0 0.5 RG 1 w\n" + rect(400, 300, 150, 60) + "0.5 0 0.5 rg " + text(402, 352, 12, "Notes (off by default)")
+content = (base + dashed + "/OC /S BDC\n" + size_s + "EMC\n" + "/OC /M BDC\n" + size_m + "EMC\n"
+           + "/OC /N BDC\n" + notes + "EMC\n").encode()
 
 objs = [
-    b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << /Order [5 0 R 6 0 R] /ON [5 0 R 6 0 R] >> >> >>",
+    b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 8 0 R] "
+    b"/D << /Order [5 0 R 6 0 R 8 0 R] /ON [5 0 R 6 0 R] /OFF [8 0 R] >> >> >>",
     b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {mm(W)} {mm(H)}] /Contents 4 0 R "
-    "/Resources << /Font << /F1 7 0 R >> /Properties << /S 5 0 R /M 6 0 R >> >> >>".encode(),
+    "/Resources << /Font << /F1 7 0 R >> /Properties << /S 5 0 R /M 6 0 R /N 8 0 R >> >> >>".encode(),
     b"<< /Length %d >>\nstream\n" % len(content) + content + b"endstream",
     b"<< /Type /OCG /Name (Size S) >>",
     b"<< /Type /OCG /Name (Size M) >>",
     b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    b"<< /Type /OCG /Name (Notes) >>",
 ]
 
 out = bytearray(b"%PDF-1.5\n")
