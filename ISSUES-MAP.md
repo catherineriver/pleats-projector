@@ -70,9 +70,10 @@ Status:
 
 | Issue | Complaint | Pleats Projector | Status |
 |---|---|---|---|
-| (core gap) | A4 / Letter patterns must be tiled | Planned: rows × columns, trim margins, skip pages | planned |
-| #142 #179 #233 #166 #251 | Different margins, overlap direction, keyboard in inputs, measuring overlap | Planned with the stitch feature | planned |
-| #380 | Context menu on long-press increment buttons (Chrome OS) | Steppers will suppress `contextmenu` | planned |
+| (core gap) | A4 / Letter patterns must be tiled | Pages are joined automatically when the PDF is a pile of A4/Letter pages: columns, page list with empty spots, trim per side | done |
+| #142 #166 #150 | Different margins, keyboard in inputs, position reset on every change | Every tile is sized from the first page's trimmed area; inputs keep normal keyboard editing; changing the join keeps the pattern where it is | done |
+| #179 #233 #251 | Overlap instead of trim, steppers, measuring the overlap | Planned | planned |
+| #380 | Context menu on long-press increment buttons (Chrome OS) | Native number inputs, no custom hold-to-repeat buttons | design |
 
 ## Platforms and install
 

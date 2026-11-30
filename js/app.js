@@ -175,14 +175,20 @@ async function openPdf(file) {
     const data = new Uint8Array(await file.arrayBuffer());
     S.pdf = await pdfjsLib.getDocument({ data }).promise;
     S.occ = await S.pdf.getOptionalContentConfig();
-    const sel = $("page"); sel.innerHTML = "";
+    const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
+    if (n > 1) sel.add(new Option(`All ${n} pages, joined`, "stitch"));
     let best = 1, bestArea = 0;
-    for (let i = 1; i <= S.pdf.numPages; i++) {
-      sel.add(new Option(`Page ${i} of ${S.pdf.numPages}`, i));
-      const v = (await S.pdf.getPage(i)).getViewport({ scale: 1 });
-      if (v.width * v.height > bestArea) { bestArea = v.width * v.height; best = i; }
+    for (let i = 1; i <= n; i++) {
+      sel.add(new Option(`Page ${i} of ${n}`, i));
+      const s = render.pageMM(await S.pdf.getPage(i));
+      if (s.w * s.h > bestArea) { bestArea = s.w * s.h; best = i; }
     }
-    sel.value = best; S.pageNum = best;   // projector files are usually the largest page
+    // A projector file (A0 or bigger page) wins; a pile of A4/Letter pages gets joined.
+    const homePrint = n > 1 && bestArea < 2 * 210 * 297;
+    S.pageNum = best;
+    S.stitch = homePrint ? { pages: `1-${n}`, cols: Math.ceil(Math.sqrt(n)), trim: { t: 0, r: 0, b: 0, l: 0 } } : null;
+    sel.value = homePrint ? "stitch" : best;
+    syncStitchInputs();
     buildLayers();
     body.classList.add("has-pdf");
     S.pat.w = 0;
@@ -239,9 +245,11 @@ async function doRender() {
   const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25;
   if (current) current.task.cancel();
   status("Rendering…");
-  const r = current = await render.renderPage(page, {
-    pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null,
-  });
+  const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null };
+  const st = S.stitch;
+  const r = current = st
+    ? await render.renderStitched(S.pdf, parsePages(st.pages, S.pdf.numPages), Math.max(1, st.cols | 0), st.trim, opts)
+    : await render.renderPage(page, opts);
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
   $("pattern").replaceChildren(r.canvas);
@@ -251,6 +259,39 @@ async function doRender() {
   status(`Page size ${(r.wMM / 10).toFixed(1)} × ${(r.hMM / 10).toFixed(1)} cm`);
 }
 function status(t) { $("status").textContent = t; }
+
+/* ================= joining home-print pages ================= */
+// "1-4, 6, 0, 8": ranges, single pages, 0 or x for an empty tile
+function parsePages(str, n) {
+  const out = [];
+  for (const tok of String(str).split(/[\s,;]+/).filter(Boolean)) {
+    if (/^(0|x)$/i.test(tok)) { out.push(0); continue; }
+    const m = tok.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m) {
+      const a = +m[1], b = +m[2], step = a <= b ? 1 : -1;
+      for (let i = a; i !== b + step; i += step) if (i >= 1 && i <= n) out.push(i);
+    } else if (+tok >= 1 && +tok <= n) out.push(+tok);
+  }
+  return out.length ? out : Array.from({ length: n }, (_, i) => i + 1);
+}
+function syncStitchInputs() {
+  body.classList.toggle("stitching", !!S.stitch);
+  if (!S.stitch) return;
+  const st = S.stitch;
+  $("stPages").value = st.pages; $("stCols").value = st.cols;
+  for (const k of ["t", "r", "b", "l"]) $("trim_" + k).value = st.trim[k];
+}
+function readStitch() {
+  const st = S.stitch;
+  st.pages = $("stPages").value;
+  st.cols = Math.max(1, parseInt($("stCols").value, 10) || 1);
+  for (const k of ["t", "r", "b", "l"]) st.trim[k] = Math.max(0, parseFloat($("trim_" + k).value) || 0);
+  if ($("trimSame").checked) {
+    const v = st.trim.t;
+    for (const k of ["r", "b", "l"]) { st.trim[k] = v; $("trim_" + k).value = v; }
+  }
+  renderPage();     // keeps the pattern where it is on the table (PP #150)
+}
 
 /* ================= display ================= */
 function applyView() {
@@ -331,7 +372,15 @@ $("file").onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
 ["dragenter", "dragover"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
 addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f && !S.edit) openPdf(f); });
-$("page").onchange = (e) => { S.pageNum = +e.target.value; S.pat.w = 0; renderPage(); };
+$("page").onchange = (e) => {
+  if (e.target.value === "stitch") {
+    const n = S.pdf.numPages;
+    S.stitch = S.stitch || { pages: `1-${n}`, cols: Math.ceil(Math.sqrt(n)), trim: { t: 0, r: 0, b: 0, l: 0 } };
+  } else { S.stitch = null; S.pageNum = +e.target.value; }
+  syncStitchInputs(); S.pat.w = 0; renderPage();
+};
+["stPages", "stCols", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
+$("trimSame").onchange = readStitch;
 $("allOn").onclick = () => setAllLayers(true);
 $("allOff").onclick = () => setAllLayers(false);
 $("rotL").onclick = () => { S.pat.rot -= 90; updatePattern(); };

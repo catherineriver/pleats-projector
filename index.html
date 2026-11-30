@@ -89,6 +89,9 @@
   #showPanel:hover { opacity: 1; }
   .page-only { display: none; }
   body.has-pdf .page-only { display: block; }
+  body:not(.stitching) .stitch-only { display: none; }
+  body:has(#trimSame:checked) .trim-sides { display: none; }
+  input.text { flex: 1; padding: 5px 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }
   body.calibrating .project-only, body:not(.calibrating) .cal-only { display: none; }
 </style>
 </head>
@@ -170,6 +173,22 @@
     <fieldset class="page-only">
       <legend>Page</legend>
       <div class="row"><select id="page"></select></div>
+    </fieldset>
+
+    <fieldset class="page-only stitch-only">
+      <legend>Join pages</legend>
+      <div class="row"><label class="hint" style="margin:0;width:62px" for="stPages">Pages</label>
+        <input id="stPages" class="text" spellcheck="false" placeholder="1-12"></div>
+      <div class="row"><label class="hint" style="margin:0;width:62px" for="stCols">Columns</label>
+        <input id="stCols" type="number" min="1" max="40" step="1"></div>
+      <div class="row"><span class="hint" style="margin:0;width:62px">Trim, mm</span>
+        <input id="trim_t" type="number" min="0" step="0.5" aria-label="Trim top" title="top">
+        <label class="hint" style="margin:0"><input type="checkbox" id="trimSame" checked> same on all sides</label></div>
+      <div class="row trim-sides"><span style="width:62px"></span>
+        <input id="trim_r" type="number" min="0" step="0.5" aria-label="Trim right" title="right">
+        <input id="trim_b" type="number" min="0" step="0.5" aria-label="Trim bottom" title="bottom">
+        <input id="trim_l" type="number" min="0" step="0.5" aria-label="Trim left" title="left"></div>
+      <p class="hint">Raise the trim until lines meet across the joins. Use 0 or x in Pages for an empty spot, e.g. <code>1-3, x, 4-6</code>.</p>
     </fieldset>
 
     <fieldset class="page-only" id="layersBox">

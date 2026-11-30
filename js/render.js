@@ -60,25 +60,66 @@ PP.render = (() => {
 
   // Render one PDF page to a canvas whose CSS size is in millimetres.
   // pxPerMM: how many canvas pixels to use per millimetre (match the projector).
-  // color: null keeps the PDF's colours on white; a colour draws every line in it on black.
-  async function renderPage(page, { pxPerMM, occ, minLineDevicePx = 0, color = null }) {
-    const background = color ? CLEAR : "#ffffff";
-    const base = page.getViewport({ scale: 1 });
-    const wMM = base.width * PT_MM, hMM = base.height * PT_MM;
-    const q = Math.min(Math.sqrt(MAX_CANVAS_PX / (wMM * hMM)), Math.max(1, pxPerMM));
+  const pageMM = (page) => { const v = page.getViewport({ scale: 1 }); return { w: v.width * PT_MM, h: v.height * PT_MM }; };
+  const densityFor = (wMM, hMM, pxPerMM) => Math.min(Math.sqrt(MAX_CANVAS_PX / (wMM * hMM)), Math.max(1, pxPerMM));
+
+  // Draw one page into a fresh canvas at q canvas-px per mm.
+  function drawPage(page, q, { pxPerMM, occ, minLineDevicePx = 0, color = null }) {
     const viewport = page.getViewport({ scale: q * PT_MM });
     const canvas = document.createElement("canvas");
     canvas.width = Math.floor(viewport.width); canvas.height = Math.floor(viewport.height);
-    canvas.style.width = wMM + "px"; canvas.style.height = hMM + "px";
     const ctx = canvas.getContext("2d");
     // minLineDevicePx is in projector pixels; one projector pixel is (q / pxPerMM) canvas px
     patchContext(ctx, { minLinePx: minLineDevicePx * q / pxPerMM, color, paper: "#000000" });
     const task = page.render({
-      canvasContext: ctx, viewport, background,
+      canvasContext: ctx, viewport, background: color ? CLEAR : "#ffffff",
       optionalContentConfigPromise: Promise.resolve(occ),
     });
+    return { canvas, task };
+  }
+
+  // color: null keeps the PDF's colours on white; a colour draws every line in it on black.
+  // Returns { canvas, wMM, hMM, task: {cancel}, done } where the canvas CSS size is in mm.
+  async function renderPage(page, opts) {
+    const { w: wMM, h: hMM } = pageMM(page);
+    const q = densityFor(wMM, hMM, opts.pxPerMM);
+    const { canvas, task } = drawPage(page, q, opts);
+    canvas.style.width = wMM + "px"; canvas.style.height = hMM + "px";
     return { canvas, wMM, hMM, task, done: task.promise.then(() => canvas) };
   }
 
-  return { renderPage, PT_MM };
+  // Tile home-print pages into one sheet. pages: page numbers, 0 = blank tile.
+  // trim: mm cut from each page edge {t, r, b, l}. Every tile gets the size of the
+  // first page's trimmed area, so pages with different margins still line up (PP #142).
+  async function renderStitched(pdf, pages, cols, trim, opts) {
+    const first = await pdf.getPage(pages.find((n) => n > 0) || 1);
+    const size = pageMM(first);
+    const cw = Math.max(1, size.w - trim.l - trim.r), ch = Math.max(1, size.h - trim.t - trim.b);
+    const rows = Math.ceil(pages.length / cols);
+    const wMM = cw * cols, hMM = ch * rows;
+    const q = densityFor(wMM, hMM, opts.pxPerMM);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(wMM * q); canvas.height = Math.floor(hMM * q);
+    canvas.style.width = wMM + "px"; canvas.style.height = hMM + "px";
+    const ctx = canvas.getContext("2d");
+    if (!opts.color) { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    let cancelled = false, inner = null;
+    const task = { cancel() { cancelled = true; if (inner) inner.cancel(); } };
+    const done = (async () => {
+      for (let i = 0; i < pages.length; i++) {
+        if (!pages[i]) continue;
+        if (cancelled) throw Object.assign(new Error("cancelled"), { name: "RenderingCancelledException" });
+        const page = await pdf.getPage(pages[i]);
+        const p = drawPage(page, q, opts);
+        inner = p.task;
+        await p.task.promise;
+        const col = i % cols, row = Math.floor(i / cols);
+        ctx.drawImage(p.canvas, trim.l * q, trim.t * q, cw * q, ch * q, col * cw * q, row * ch * q, cw * q, ch * q);
+      }
+      return canvas;
+    })();
+    return { canvas, wMM, hMM, task, done };
+  }
+
+  return { renderPage, renderStitched, pageMM, PT_MM };
 })();
