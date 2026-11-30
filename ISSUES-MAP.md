@@ -26,7 +26,7 @@ Status:
 | #231 #140 #218 | Help getting corners square | Planned: show the measured diagonal difference while calibrating | planned |
 | #436 (lens) | Barrel / pincushion distortion that 4 corners can't fix | Planned: one radial lens-correction slider applied on top of the homography | planned |
 | #372 | Auto calibration | Planned: calibrate from a phone photo of projected markers | planned |
-| #363 | "LU matrix is singular" crash | Degenerate corners are refused before solving | done |
+| #363 | "LU matrix is singular" crash | Degenerate corners are refused before solving, and a calibration that makes no shape (e.g. made while the window had no size) is never saved | done |
 
 ## Rendering and lines
 
@@ -45,11 +45,11 @@ Status:
 | Issue | Complaint | Pleats Projector | Status |
 |---|---|---|---|
 | #414 | 1/4" nudge too big | Arrow = 1 mm (1/16" in inches), Shift = 10 mm (1/2") | done |
-| #355 #427 | Scaling jumps away from the centre | Planned: scale about the centre of the mat | planned |
-| #376 | Scale should be a percentage | Planned: scale shown in % | planned |
-| #248 | Fix scale by measuring a known length | Planned: measure tool can set the scale from a known length | planned |
-| #361 #403 #249 #370 #381 | Line tool: type a length, keep direction when dragging, inaccurate when zoomed, hard to tap | Planned: measure tool in mat millimetres (never screen pixels), editable length | planned |
-| #301 #378 | Measure lines lost between sessions or after stitching changes | Planned: lines stored per project in pattern coordinates (project storage is in place) | planned |
+| #355 #427 | Scaling jumps away from the centre | Scale changes keep the pattern point under the mat centre fixed (tested) | done |
+| #376 | Scale should be a percentage | Scale is a % field with a 100% button; a note appears whenever it is not 100% | done |
+| #248 | Fix scale by measuring a known length | Each measure line has "Is really…": type the true length and the pattern is rescaled to match | done |
+| #361 #403 #249 #370 #381 | Line tool: type a length, keep direction when dragging, inaccurate when zoomed, hard to tap | Measure tool (`M`): lengths are read in mat millimetres, never screen pixels, so zoom and keystone don't affect them. Type a length to set a line along its direction; drag either end (24 px grab radius); `Shift` snaps to 15° | done |
+| #301 #378 | Measure lines lost between sessions or after stitching changes | Lines are stored in pattern coordinates per page or join, saved with the project, and follow moving, rotating, mirroring and scaling | done |
 | #256 #379 #91 | Overview / zoom-out box often wrong after rotating | Overview under Position: the mat and the pattern drawn from the same state as the projection, so it is right after rotating; drag it to move the pattern | done |
 | #409 | Reset doesn't reset rotation | "Reset position" resets position, rotation and mirror | done |
 | #184 | Shortcut to blank the screen | `B` blanks the projection | done |

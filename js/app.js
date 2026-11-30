@@ -15,7 +15,9 @@ const S = {
   edit: null,         // calibration being edited (same shape), null when projecting
   H: null, Hinv: null,
   pdf: null, pageNum: 1, occ: null, layerGroups: [],
-  pat: { w: 0, h: 0, x: 0, y: 0, rot: 0, flip: false },
+  pat: { w: 0, h: 0, x: 0, y: 0, rot: 0, flip: false, scale: 1 },
+  lines: {},          // measure lines per page / join: { key: [{a:[u,v], b:[u,v]}] } in unscaled pattern mm
+  measuring: false,
   view: { mode: "dark", color: "#ffe66d", weight: 0, grid: false, check: true },
   sel: -1, blank: false, warnDismissed: false,
 };
@@ -62,6 +64,11 @@ function startCalibrating() {
   setCorners(S.edit.corners);
 }
 function saveCalibration() {
+  // A window that opened hidden or tiny can leave corners that make no shape: never save those
+  if (!S.edit || !geo.isGoodQuad(S.edit.corners)) {
+    if (S.edit && innerWidth > 100 && innerHeight > 100) setCorners(defaultCorners(S.edit));
+    flashBad(); return;
+  }
   S.edit.screen = screenNow(); S.edit.savedAt = new Date().toISOString();
   S.cal = S.edit; S.edit = null; S.warnDismissed = false;
   store.set("calibration", S.cal);
@@ -157,10 +164,24 @@ const handles = ["top-left", "top-right", "bottom-right", "bottom-left"].map((na
 function selectHandle(i) { S.sel = i; handles.forEach((h, k) => h.classList.toggle("sel", k === i)); }
 
 /* ================= pattern placement ================= */
+// Pattern mm (as in the PDF) <-> mat mm. The CSS transform below and these two must agree.
+function patToMat([u, v], p = S.pat) {
+  const cx = p.w / 2, cy = p.h / 2, a = p.rot * Math.PI / 180, s = p.scale || 1;
+  const dx = (u - cx) * s * (p.flip ? -1 : 1), dy = (v - cy) * s;
+  return [p.x + cx + Math.cos(a) * dx - Math.sin(a) * dy, p.y + cy + Math.sin(a) * dx + Math.cos(a) * dy];
+}
+function matToPat([mx, my], p = S.pat) {
+  const cx = p.w / 2, cy = p.h / 2, a = p.rot * Math.PI / 180, s = p.scale || 1;
+  const X = mx - p.x - cx, Y = my - p.y - cy;
+  const dx = Math.cos(a) * X + Math.sin(a) * Y, dy = -Math.sin(a) * X + Math.cos(a) * Y;
+  return [dx / (s * (p.flip ? -1 : 1)) + cx, dy / s + cy];
+}
 function updatePattern() {
-  const p = S.pat, cx = p.w / 2, cy = p.h / 2;
+  const p = S.pat, cx = p.w / 2, cy = p.h / 2, s = p.scale || 1;
   $("pattern").style.transform =
-    `translate(${p.x}px, ${p.y}px) translate(${cx}px, ${cy}px) rotate(${p.rot}deg) scale(${p.flip ? -1 : 1}, 1) translate(${-cx}px, ${-cy}px)`;
+    `translate(${p.x}px, ${p.y}px) translate(${cx}px, ${cy}px) rotate(${p.rot}deg) scale(${p.flip ? -s : s}, ${s}) translate(${-cx}px, ${-cy}px)`;
+  syncScaleInput();
+  drawMeasure();
   drawMini();
   saveState();
 }
@@ -168,6 +189,139 @@ function resetPosition() {     // position, rotation and mirror (PP #409)
   const { w, h } = matMM();
   Object.assign(S.pat, { x: (w - S.pat.w) / 2, y: (h - S.pat.h) / 2, rot: 0, flip: false });
   updatePattern();
+}
+
+/* ================= scale (PP #376, #355, #427, #248) ================= */
+// In percent, about the centre of the mat: the pattern point under the mat centre stays put.
+const MIN_SCALE = 0.1, MAX_SCALE = 4;
+function setScale(next) {
+  if (!(next > 0) || !S.pat.w) return;
+  next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next));
+  const { w, h } = matMM(), centre = [w / 2, h / 2];
+  const u = matToPat(centre);
+  S.pat.scale = next;
+  const moved = patToMat(u);
+  S.pat.x += centre[0] - moved[0]; S.pat.y += centre[1] - moved[1];
+  updatePattern();
+  renderPage();     // redraw at the new size so magnified lines stay sharp
+}
+function syncScaleInput() {
+  const pct = +((S.pat.scale || 1) * 100).toFixed(2), el = $("scale");
+  if (el && el.ownerDocument.activeElement !== el) el.value = pct;
+  const warn = $("scaleWarn"); if (warn) warn.hidden = pct === 100;
+}
+
+/* ================= measure (PP #361, #403, #249, #370, #381, #301, #378) ================= */
+// Lines live in pattern millimetres, so they move, rotate and scale with the pattern and
+// are saved with the project. Lengths are read in mat millimetres, never screen pixels.
+const lineKey = () => (S.stitch ? "stitch" : "p" + S.pageNum);
+const curLines = () => (S.lines[lineKey()] = S.lines[lineKey()] || []);
+const unitMM = () => MM[(S.cal || active()).unit];
+const fmtLen = (mm) => S.cal && S.cal.unit === "in" ? (mm / 25.4).toFixed(2) + "″" : (mm / 10).toFixed(1) + " cm";
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const tableLen = (l) => dist(l.a, l.b) * (S.pat.scale || 1);      // what a tape measure on the table reads
+
+function drawMeasure() {
+  const g = $("measure");
+  if (!g) return;
+  g.innerHTML = "";
+  if (!S.pdf || S.edit) { buildLineList(); return; }
+  curLines().forEach((l, i) => {
+    const A = patToMat(l.a), B = patToMat(l.b);
+    g.appendChild(svgEl("line", { x1: A[0], y1: A[1], x2: B[0], y2: B[1], class: "m-line" }));
+    for (const P of [A, B]) g.appendChild(svgEl("circle", { cx: P[0], cy: P[1], r: 2.5, class: "m-end" }));
+    const t = svgEl("text", { x: (A[0] + B[0]) / 2 + 4, y: (A[1] + B[1]) / 2 - 4, class: "m-label" });
+    t.textContent = `${i + 1}: ${fmtLen(tableLen(l))}`;
+    g.appendChild(t);
+  });
+  buildLineList();
+}
+let listSig = "";
+function buildLineList() {
+  const box = $("lines");
+  if (!box) return;
+  const lines = S.pdf ? curLines() : [];
+  const sig = lines.map((l) => tableLen(l).toFixed(3)).join(",") + "|" + (S.cal && S.cal.unit);
+  if (sig === listSig && box.childElementCount === lines.length) return;   // don't rebuild under the user's cursor
+  listSig = sig;
+  const d = box.ownerDocument, u = S.cal && S.cal.unit === "in" ? "in" : "cm";
+  box.replaceChildren(...lines.map((l, i) => {
+    const row = d.createElement("div"); row.className = "row line-row";
+    const len = Object.assign(d.createElement("input"), { type: "number", min: "0", step: "0.1",
+      value: +(tableLen(l) / unitMM()).toFixed(2), title: "Type a length: the line keeps its direction" });
+    len.setAttribute("aria-label", `Line ${i + 1} length`);
+    len.onchange = () => setLineLength(i, parseFloat(len.value) * unitMM());
+    const scale = Object.assign(d.createElement("button"), { className: "btn small", textContent: "Is really…",
+      title: "Type the true length of this line to correct the pattern's scale" });
+    scale.onclick = () => {
+      const v = parseFloat(len.value);
+      len.focus();
+      row.querySelector(".fix")?.remove();
+      const fix = d.createElement("div"); fix.className = "row fix";
+      const inp = Object.assign(d.createElement("input"), { type: "number", min: "0", step: "0.1", value: v });
+      inp.setAttribute("aria-label", "True length");
+      const ok = Object.assign(d.createElement("button"), { className: "btn small primary", textContent: "Set scale" });
+      ok.onclick = () => scaleFromLine(i, parseFloat(inp.value) * unitMM());
+      fix.append(d.createTextNode("True length "), inp, d.createTextNode(" " + u + " "), ok);
+      row.after(fix); inp.focus(); inp.select();
+    };
+    const del = Object.assign(d.createElement("button"), { className: "btn small", textContent: "✕", title: "Delete line" });
+    del.onclick = () => { curLines().splice(i, 1); listSig = ""; drawMeasure(); saveState(); };
+    row.append(d.createTextNode(`${i + 1}`), len, d.createTextNode(u), scale, del);
+    return row;
+  }));
+}
+// (a) set the line to this length on the table, keeping its start and direction
+function setLineLength(i, mm) {
+  const l = curLines()[i], cur = tableLen(l);
+  if (!(mm > 0) || !(cur > 0)) { listSig = ""; drawMeasure(); return; }
+  const k = mm / cur;
+  l.b = [l.a[0] + (l.b[0] - l.a[0]) * k, l.a[1] + (l.b[1] - l.a[1]) * k];
+  listSig = ""; drawMeasure(); saveState();
+}
+// (b) this line should measure mm on the table: rescale the whole pattern
+function scaleFromLine(i, mm) {
+  const l = curLines()[i], cur = tableLen(l);
+  if (!(mm > 0) || !(cur > 0)) return;
+  listSig = "";
+  setScale((S.pat.scale || 1) * mm / cur);
+}
+function setMeasuring(on) {
+  S.measuring = on;
+  body.classList.toggle("measuring", on);
+  const b = $("measureBtn"); if (b) b.classList.toggle("primary", on);
+}
+// Pointer on the stage in measure mode: grab an end within ~24 screen px, else draw a new line
+function measurePointer(e) {
+  const st = $("stage");
+  const toPat = (ev) => matToPat(geo.apply(S.Hinv, ev.clientX, ev.clientY));
+  const lines = curLines();
+  let hit = null, best = 24;
+  lines.forEach((l, i) => ["a", "b"].forEach((end) => {
+    const [sx, sy] = geo.apply(S.H, ...patToMat(l[end]));
+    const d = Math.hypot(sx - e.clientX, sy - e.clientY);
+    if (d < best) { best = d; hit = { l, end, other: end === "a" ? "b" : "a" }; }
+  }));
+  if (!hit) {
+    const p = toPat(e), l = { a: p, b: p.slice() };
+    lines.push(l); hit = { l, end: "b", other: "a", fresh: true };
+  }
+  st.setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    let p = toPat(ev);
+    if (ev.shiftKey) {        // 15° steps as seen on the table
+      const A = patToMat(hit.l[hit.other]), P = patToMat(p);
+      const ang = Math.round(Math.atan2(P[1] - A[1], P[0] - A[0]) / (Math.PI / 12)) * (Math.PI / 12), r = dist(A, P);
+      p = matToPat([A[0] + r * Math.cos(ang), A[1] + r * Math.sin(ang)]);
+    }
+    hit.l[hit.end] = p; listSig = ""; drawMeasure();
+  };
+  const up = () => {
+    st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up);
+    if (tableLen(hit.l) < 1) lines.splice(lines.indexOf(hit.l), 1);      // a tap, not a line
+    listSig = ""; drawMeasure(); saveState();
+  };
+  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up);
 }
 
 /* ================= PDF ================= */
@@ -179,6 +333,7 @@ async function openPdf(file) {
     const buf = await file.arrayBuffer();
     const id = projects.idFor(file), saved = await projects.get(id);
     S.projectId = null;                       // no saving until the new state is applied
+    S.pat.scale = 1; S.lines = {}; setMeasuring(false); listSig = "";
     S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
     const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
@@ -201,6 +356,7 @@ async function openPdf(file) {
       if (!S.stitch && st.pageNum <= n) S.pageNum = st.pageNum;
       sel.value = S.stitch ? "stitch" : S.pageNum;
       S.restorePat = st.pat || null;
+      S.lines = st.lines || {};
     }
     syncStitchInputs();
     buildLayers(st && st.layers);
@@ -257,8 +413,8 @@ function saveState() {        // debounced: dragging calls this many times a sec
     const groups = S.occ ? S.occ.getGroups() || {} : {};
     const layers = {};
     for (const g of S.layerGroups) layers[g.name] = g.ids.some((id) => groups[id].visible);
-    const { x, y, rot, flip } = S.pat;
-    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip } });
+    const { x, y, rot, flip, scale } = S.pat;
+    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines });
   }, 400);
 }
 async function refreshRecent() {
@@ -303,7 +459,7 @@ async function doRender() {
   const page = await S.pdf.getPage(S.pageNum);
   const v = S.view, one = v.mode === "one";
   // Render a bit denser than the projector shows: much denser and the GPU drops thin lines.
-  const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25;
+  const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25 * (S.pat.scale || 1);
   if (current) current.task.cancel();
   status("Rendering…");
   const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null };
@@ -374,7 +530,7 @@ function setMode(cal) {
   $("stage").classList.toggle("drag-pattern", !cal);
   if (!cal) selectHandle(-1);
   wakeLock(!cal);
-  if (S.H) { drawGrid(); drawCheck(); placeWarning(); }
+  if (S.H) { drawGrid(); drawCheck(); placeWarning(); drawMeasure(); }
 }
 
 // Keep the screen on while cutting (PP #335)
@@ -392,6 +548,7 @@ function setBlank(on) { S.blank = on; body.classList.toggle("blank", on); }
 /* ================= dragging the pattern ================= */
 $("stage").addEventListener("pointerdown", (e) => {
   if (S.edit || !S.pdf) return;
+  if (S.measuring) { measurePointer(e); return; }
   const st = $("stage"); st.setPointerCapture(e.pointerId); st.classList.add("dragging");
   const [mx0, my0] = geo.apply(S.Hinv, e.clientX, e.clientY);
   const x0 = S.pat.x, y0 = S.pat.y;
@@ -421,8 +578,9 @@ function miniView() {
   let x0 = 0, y0 = 0, x1 = w, y1 = h;
   if (p.w) {
     const a = p.rot * Math.PI / 180, cx = p.x + p.w / 2, cy = p.y + p.h / 2;
-    const ex = (Math.abs(Math.cos(a)) * p.w + Math.abs(Math.sin(a)) * p.h) / 2;
-    const ey = (Math.abs(Math.sin(a)) * p.w + Math.abs(Math.cos(a)) * p.h) / 2;
+    const s = p.scale || 1;
+    const ex = s * (Math.abs(Math.cos(a)) * p.w + Math.abs(Math.sin(a)) * p.h) / 2;
+    const ey = s * (Math.abs(Math.sin(a)) * p.w + Math.abs(Math.cos(a)) * p.h) / 2;
     x0 = Math.min(x0, cx - ex); x1 = Math.max(x1, cx + ex); y0 = Math.min(y0, cy - ey); y1 = Math.max(y1, cy + ey);
   }
   const pad = 0.06 * Math.max(x1 - x0, y1 - y0);
@@ -446,7 +604,7 @@ function drawMini() {
   if (thumb && p.w) {
     g.save();
     g.translate(ox, oy); g.scale(k, k);
-    g.translate(p.x + p.w / 2, p.y + p.h / 2); g.rotate(p.rot * Math.PI / 180); g.scale(p.flip ? -1 : 1, 1);
+    g.translate(p.x + p.w / 2, p.y + p.h / 2); g.rotate(p.rot * Math.PI / 180); g.scale((p.flip ? -1 : 1) * (p.scale || 1), p.scale || 1);
     if (S.view.mode === "dark") g.filter = "invert(1) hue-rotate(180deg)";
     g.drawImage(thumb, -p.w / 2, -p.h / 2, p.w, p.h);
     g.restore();
@@ -482,7 +640,7 @@ function openControlWindow() {
   d.head.append(Object.assign(d.createElement("style"), {
     textContent: document.querySelector("style").textContent +
       `html, body { overflow: auto; } #panel { position: static; width: auto; max-height: none; border: 0; border-radius: 0; }
-       #hidePanel, .main-only { display: none !important; } .ctl-only { display: block !important; }`,
+       #hidePanel, .main-only, .fs { display: none !important; } .ctl-only { display: block !important; }`,
   }));
   d.body.className = body.className;
   d.body.append(d.adoptNode($("panel")));
@@ -532,7 +690,11 @@ $("warnFs").onclick = toggleFs;
 document.querySelectorAll(".fs").forEach((b) => (b.onclick = toggleFs));
 $("showPanel").onclick = () => (ctl && !ctl.closed ? ctl.focus() : $("panel").classList.remove("hidden"));
 $("hidePanel").onclick = () => $("panel").classList.add("hidden");
-addEventListener("resize", () => { placeWarning(); if (S.edit) setCorners(S.edit.corners); });
+addEventListener("resize", () => {
+  placeWarning();
+  // corners made while the window had no size (opened hidden) are replaced once it has one
+  if (S.edit) setCorners(geo.isGoodQuad(S.edit.corners) ? S.edit.corners : defaultCorners(S.edit));
+});
 document.addEventListener("fullscreenchange", placeWarning);
 
 $("file").onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
@@ -544,14 +706,18 @@ function onDragEvent(e) {
 ["dragenter", "dragover", "dragleave", "drop"].forEach((t) => addEventListener(t, onDragEvent));
 $("popOut").onclick = openControlWindow;
 $("dock").onclick = () => { const w = ctl; dockPanel(w); if (w) w.close(); };
-$("stage").addEventListener("dblclick", () => { if (!S.edit) toggleFs(); });   // full screen from the projector window itself
+$("stage").addEventListener("dblclick", () => { if (!S.edit && !S.measuring) toggleFs(); });   // full screen from the projector window itself
 bindMini();
+$("scale").onchange = (e) => setScale(parseFloat(e.target.value) / 100);
+$("scale100").onclick = () => setScale(1);
+$("measureBtn").onclick = () => setMeasuring(!S.measuring);
+$("clearLines").onclick = () => { S.lines[lineKey()] = []; listSig = ""; drawMeasure(); saveState(); };
 $("page").onchange = (e) => {
   if (e.target.value === "stitch") {
     const n = S.pdf.numPages;
     S.stitch = S.stitch || { pages: `1-${n}`, cols: Math.ceil(Math.sqrt(n)), trim: { t: 0, r: 0, b: 0, l: 0 } };
   } else { S.stitch = null; S.pageNum = +e.target.value; }
-  syncStitchInputs(); S.pat.w = 0; renderPage().then(saveState);
+  syncStitchInputs(); S.pat.w = 0; listSig = ""; renderPage().then(saveState);
 };
 ["stPages", "stCols", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
 $("trimSame").onchange = readStitch;
@@ -602,6 +768,8 @@ function onKey(e) {
   if (k === "q" || k === "Q") $("rotL").click();
   if (k === "e" || k === "E") $("rotR").click();
   if (k === "f" || k === "F") $("flipH").click();
+  if ((k === "m" || k === "M") && S.pdf) setMeasuring(!S.measuring);
+  if (k === "Escape" && S.measuring) setMeasuring(false);
 }
 
 /* ================= start ================= */
@@ -617,5 +785,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { S, openPdf, setCorners, saveCalibration, startCalibrating, renderPage, mismatch };   // for tests
+PP.app = { S, openPdf, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();

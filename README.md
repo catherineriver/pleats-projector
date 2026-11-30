@@ -25,7 +25,7 @@ Then open <http://localhost:8000> on the computer connected to the projector.
 1. **Calibrate (once per setup).** Type the size of the grid area on your cutting mat, then drag the 4 red targets onto its corners. Click a target and use the arrow keys for 1 px steps (`Shift` for 10 px). Calibration is saved in your browser.
 2. **Project.** Drop a PDF onto the page. A projector file (A0 / "projector" page) is shown as is. A pile of A4 / Letter pages is joined into one sheet automatically; set the trim until the lines meet.
 3. **Check.** Hold a ruler against the yellow 10 cm square. If it is off, or turns red because the screen changed, recalibrate.
-4. **Cut.** Drag the pattern on the table, in the overview, or nudge it with the arrow keys (1 mm, `Shift` 10 mm). `Q` / `E` rotate by 90°, `F` mirrors, `B` blanks the screen, `H` hides the panel.
+4. **Cut.** Drag the pattern on the table, in the overview, or nudge it with the arrow keys (1 mm, `Shift` 10 mm). `Q` / `E` rotate by 90°, `F` mirrors, `M` measures, `B` blanks the screen, `H` hides the panel.
 
 Tips:
 
@@ -46,6 +46,7 @@ No build step: `index.html` plus plain scripts in `js/` (classic scripts, not mo
 python3 tools/make-test-pdf.py    # examples/test-pattern.pdf: 10 cm square, 50 cm ruler, size layers
 python3 tools/make-tiled-pdf.py   # examples/test-a4-tiles.pdf: 2×2 A4 pages to join
 python3 tests/control_window.py   # headless Chrome over file://: the separate control window
+python3 tests/measure.py          # measure lines and scale
 ```
 
 `tests/file-protocol.html` must print PASS when double-clicked. [ISSUES-MAP.md](ISSUES-MAP.md) lists what Pattern Projector users ran into and how this app handles each one.
@@ -57,7 +58,7 @@ python3 tests/control_window.py   # headless Chrome over file://: the separate c
 - [x] Join multi-page A4 / Letter PDFs into one sheet
 - [x] Thicker lines and single-colour lines
 - [x] Saved patterns, separate control window, overview
-- [ ] Measure tool and scale in %
+- [x] Measure tool and scale in %
 - [ ] Lens correction, named calibrations
 - [ ] SVG and DXF import
 - [ ] Installable offline app (PWA)

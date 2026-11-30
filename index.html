@@ -46,6 +46,13 @@
   body:not(.calibrating) .handle { display: none; }
   body.remote #showPanel { opacity: .12; }
   .ctl-only { display: none; }
+  #measure { overflow: visible; pointer-events: none; }
+  #measure .m-line { stroke: #5fd8ff; stroke-width: 1; }
+  #measure .m-end { fill: #5fd8ff; }
+  #measure .m-label { fill: #5fd8ff; font: 9px sans-serif; paint-order: stroke; stroke: #000; stroke-width: 2.5px; }
+  body.measuring #stage { cursor: crosshair; }
+  body.blank #measure { visibility: hidden; }
+  .line-row input[type=number], .fix input[type=number] { width: 64px; }
   #mini { display: block; width: 100%; border-radius: 8px; cursor: grab; touch-action: none; }
 
   /* ---------- screen-changed warning, drawn on the mat ---------- */
@@ -108,6 +115,7 @@
     <div id="pattern"></div>
     <svg id="grid"></svg>
     <svg id="check"></svg>
+    <svg id="measure"></svg>
   </div>
 </div>
 
@@ -216,7 +224,19 @@
         <button class="btn" id="flipH" title="Mirror (F)">⇋ Mirror</button>
       </div>
       <div class="row"><button class="btn" id="center">Reset position</button></div>
+      <div class="row"><span class="hint" style="margin:0">Scale</span>
+        <input id="scale" type="number" min="10" max="400" step="0.1" aria-label="Scale in percent"> %
+        <button class="btn small" id="scale100">100%</button></div>
+      <p class="hint" id="scaleWarn" hidden style="color:var(--accent)">Pattern is not at 100%. The check square shows the calibration, not this scale.</p>
       <p class="hint">Drag on the table or use the arrow keys: 1 mm (1/16″), <kbd>Shift</kbd> 10 mm (1/2″).</p>
+    </fieldset>
+
+    <fieldset class="page-only">
+      <legend>Measure</legend>
+      <div class="row"><button class="btn" id="measureBtn" title="Measure (M)">📏 Measure</button>
+        <button class="btn small" id="clearLines">Clear</button></div>
+      <p class="hint">Drag on the table to draw a line; drag an end to adjust. <kbd>Shift</kbd> 15° steps, <kbd>Esc</kbd> done. Type a length to set the line, or “Is really…” to fix the pattern's scale.</p>
+      <div id="lines"></div>
     </fieldset>
 
     <fieldset class="page-only">
@@ -260,7 +280,7 @@
   </div>
 
   <p class="hint ctl-only" style="margin-top:12px">Full screen: double-click the projector window, or press its full-screen key.</p>
-  <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate · <kbd>F</kbd> mirror</p>
+  <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate · <kbd>F</kbd> mirror · <kbd>M</kbd> measure</p>
 </aside>
 
 <script src="vendor/pdfjs/pdf.min.js"></script>
