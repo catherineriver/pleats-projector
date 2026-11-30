@@ -49,7 +49,7 @@ Status:
 | #376 | Scale should be a percentage | Planned: scale shown in % | planned |
 | #248 | Fix scale by measuring a known length | Planned: measure tool can set the scale from a known length | planned |
 | #361 #403 #249 #370 #381 | Line tool: type a length, keep direction when dragging, inaccurate when zoomed, hard to tap | Planned: measure tool in mat millimetres (never screen pixels), editable length | planned |
-| #301 #378 | Measure lines lost between sessions or after stitching changes | Planned: lines stored per project in pattern coordinates | planned |
+| #301 #378 | Measure lines lost between sessions or after stitching changes | Planned: lines stored per project in pattern coordinates (project storage is in place) | planned |
 | #256 #379 #91 | Overview / zoom-out box often wrong after rotating | Planned: overview in the control window | planned |
 | #409 | Reset doesn't reset rotation | "Reset position" resets position, rotation and mirror | done |
 | #184 | Shortcut to blank the screen | `B` blanks the projection | done |
@@ -59,7 +59,7 @@ Status:
 | Issue | Complaint | Pleats Projector | Status |
 |---|---|---|---|
 | #416 #393 #415 #88 #276 #310 | Menus sit on the projection, get cut off at the top, or cover the corners | Planned: separate control window on the laptop screen; the projector window shows only the pattern | planned |
-| #272 #215 #327 #436 #129 #150 | Layers, position, stitching lost on reload or next day; file won't reopen | Planned: projects saved in the browser (IndexedDB) with position, layers, stitching, line settings | planned |
+| #272 #215 #327 #436 #129 #150 | Layers, position, stitching lost on reload or next day; file won't reopen | Projects saved in the browser (IndexedDB): the PDF plus position, rotation, layers and page joining. The last 10 reopen from the panel. Without storage (some private windows) the list shows a hint and the app still works | done |
 | #398 #229 | Calibration presets for different setups | Planned: named calibrations | planned |
 | #335 | Projector sleeps while cutting | Screen wake lock while projecting | done, iPad untested |
 | #309 #373 #188 #269 #213 #385 | Full screen quirks (F11 vs button, iOS) | The app checks the real window size, not how full screen was entered | done |

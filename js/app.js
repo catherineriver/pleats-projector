@@ -2,7 +2,7 @@
 // calibration homography maps mat millimetres onto projector pixels.
 "use strict";
 (() => {
-const { geo, store, render } = PP;
+const { geo, store, render, projects } = PP;
 const $ = (id) => document.getElementById(id);
 const MM = { cm: 10, in: 25.4 };
 const body = document.body;
@@ -159,6 +159,7 @@ function updatePattern() {
   const p = S.pat, cx = p.w / 2, cy = p.h / 2;
   $("pattern").style.transform =
     `translate(${p.x}px, ${p.y}px) translate(${cx}px, ${cy}px) rotate(${p.rot}deg) scale(${p.flip ? -1 : 1}, 1) translate(${-cx}px, ${-cy}px)`;
+  saveState();
 }
 function resetPosition() {     // position, rotation and mirror (PP #409)
   const { w, h } = matMM();
@@ -172,8 +173,10 @@ async function openPdf(file) {
   status("Opening " + file.name + "…");
   try {
     await workerReady;
-    const data = new Uint8Array(await file.arrayBuffer());
-    S.pdf = await pdfjsLib.getDocument({ data }).promise;
+    const buf = await file.arrayBuffer();
+    const id = projects.idFor(file), saved = await projects.get(id);
+    S.projectId = null;                       // no saving until the new state is applied
+    S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
     const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
     if (n > 1) sel.add(new Option(`All ${n} pages, joined`, "stitch"));
@@ -188,11 +191,25 @@ async function openPdf(file) {
     S.pageNum = best;
     S.stitch = homePrint ? { pages: `1-${n}`, cols: Math.ceil(Math.sqrt(n)), trim: { t: 0, r: 0, b: 0, l: 0 } } : null;
     sel.value = homePrint ? "stitch" : best;
+    // Reopening a saved pattern brings back how it was set up
+    const st = saved && saved.state;
+    if (st) {
+      S.stitch = st.stitch || null;
+      if (!S.stitch && st.pageNum <= n) S.pageNum = st.pageNum;
+      sel.value = S.stitch ? "stitch" : S.pageNum;
+      S.restorePat = st.pat || null;
+    }
     syncStitchInputs();
-    buildLayers();
+    buildLayers(st && st.layers);
     body.classList.add("has-pdf");
     S.pat.w = 0;
+    const now = new Date().toISOString();
+    await projects.put({ id, name: file.name, size: file.size, addedAt: (saved && saved.addedAt) || now,
+      openedAt: now, pdf: buf, state: st || null });
+    S.projectId = id;
+    refreshRecent();
     await renderPage();
+    saveState();
   } catch (err) {
     status("Could not open this PDF: " + err.message);
   }
@@ -200,7 +217,7 @@ async function openPdf(file) {
 
 // Layers with the same name are one toggle (PP #104); the PDF's own default
 // on/off state is kept (PP #412, #339).
-function buildLayers() {
+function buildLayers(savedLayers) {
   const box = $("layers"); box.innerHTML = "";
   const groups = S.occ ? S.occ.getGroups() || {} : {};
   const byName = new Map();
@@ -210,12 +227,14 @@ function buildLayers() {
     byName.get(name).push(id);
   }
   S.layerGroups = [...byName].map(([name, ids]) => ({ name, ids }));
+  if (savedLayers) for (const g of S.layerGroups)
+    if (g.name in savedLayers) g.ids.forEach((id) => S.occ.setVisibility(id, !!savedLayers[g.name]));
   $("layersBox").style.display = S.layerGroups.length ? "" : "none";
   for (const g of S.layerGroups) {
     const lab = document.createElement("label");
     const cb = document.createElement("input");
     cb.type = "checkbox"; cb.checked = g.ids.some((id) => groups[id].visible);
-    cb.onchange = () => { g.ids.forEach((id) => S.occ.setVisibility(id, cb.checked)); renderPage(); };
+    cb.onchange = () => { g.ids.forEach((id) => S.occ.setVisibility(id, cb.checked)); renderPage(); saveState(); };
     lab.append(cb, document.createTextNode(" " + g.name));
     box.append(lab);
   }
@@ -223,7 +242,46 @@ function buildLayers() {
 function setAllLayers(on) {
   for (const g of S.layerGroups) g.ids.forEach((id) => S.occ.setVisibility(id, on));
   $("layers").querySelectorAll("input").forEach((cb) => (cb.checked = on));
-  renderPage();
+  renderPage(); saveState();
+}
+
+/* ================= saved patterns ================= */
+let saveTimer;
+function saveState() {        // debounced: dragging calls this many times a second
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (!S.projectId) return;
+    const groups = S.occ ? S.occ.getGroups() || {} : {};
+    const layers = {};
+    for (const g of S.layerGroups) layers[g.name] = g.ids.some((id) => groups[id].visible);
+    const { x, y, rot, flip } = S.pat;
+    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip } });
+  }, 400);
+}
+async function refreshRecent() {
+  const box = $("recent");
+  if (!(await projects.available())) {
+    box.innerHTML = '<p class="hint">Saved patterns need the browser\'s storage, which is off here. Use plts.app/projector or run a local server to keep your patterns.</p>';
+    return;
+  }
+  const list = await projects.list();
+  box.innerHTML = list.length ? '<legend>Your patterns</legend>' : "";
+  for (const p of list.slice(0, 10)) {
+    const row = document.createElement("div");
+    row.className = "recent-row" + (p.id === S.projectId ? " on" : "");
+    const open = document.createElement("button");
+    open.className = "btn recent-open"; open.textContent = p.name.replace(/\.pdf$/i, "");
+    open.title = "Opened " + new Date(p.openedAt).toLocaleString();
+    open.onclick = async () => {
+      const rec = await projects.get(p.id);
+      if (rec) openPdf(new File([rec.pdf], rec.name));
+    };
+    const del = document.createElement("button");
+    del.className = "btn small"; del.textContent = "✕"; del.title = "Remove from this browser";
+    del.onclick = async () => { await projects.remove(p.id); if (S.projectId === p.id) S.projectId = null; refreshRecent(); };
+    row.append(open, del);
+    box.append(row);
+  }
 }
 
 function screenPxPerMM() {
@@ -255,7 +313,8 @@ async function doRender() {
   $("pattern").replaceChildren(r.canvas);
   const first = S.pat.w === 0;
   S.pat.w = r.wMM; S.pat.h = r.hMM;
-  if (first) resetPosition(); else updatePattern();
+  if (first && S.restorePat) { Object.assign(S.pat, S.restorePat); S.restorePat = null; updatePattern(); }
+  else if (first) resetPosition(); else updatePattern();
   status(`Page size ${(r.wMM / 10).toFixed(1)} × ${(r.hMM / 10).toFixed(1)} cm`);
 }
 function status(t) { $("status").textContent = t; }
@@ -290,7 +349,7 @@ function readStitch() {
     const v = st.trim.t;
     for (const k of ["r", "b", "l"]) { st.trim[k] = v; $("trim_" + k).value = v; }
   }
-  renderPage();     // keeps the pattern where it is on the table (PP #150)
+  renderPage(); saveState();    // keeps the pattern where it is on the table (PP #150)
 }
 
 /* ================= display ================= */
@@ -377,7 +436,7 @@ $("page").onchange = (e) => {
     const n = S.pdf.numPages;
     S.stitch = S.stitch || { pages: `1-${n}`, cols: Math.ceil(Math.sqrt(n)), trim: { t: 0, r: 0, b: 0, l: 0 } };
   } else { S.stitch = null; S.pageNum = +e.target.value; }
-  syncStitchInputs(); S.pat.w = 0; renderPage();
+  syncStitchInputs(); S.pat.w = 0; renderPage().then(saveState);
 };
 ["stPages", "stCols", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
 $("trimSame").onchange = readStitch;
@@ -440,6 +499,7 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 } else {
   S.cal = null; startCalibrating();
 }
+refreshRecent();
 
 PP.app = { S, openPdf, setCorners, saveCalibration, startCalibrating, renderPage, mismatch };   // for tests
 })();

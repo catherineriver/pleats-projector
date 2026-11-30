@@ -91,6 +91,9 @@
   body.has-pdf .page-only { display: block; }
   body:not(.stitching) .stitch-only { display: none; }
   body:has(#trimSame:checked) .trim-sides { display: none; }
+  .recent-row { display: flex; gap: 4px; margin-bottom: 4px; }
+  .recent-open { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recent-row.on .recent-open { border-color: var(--accent); }
   input.text { flex: 1; padding: 5px 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }
   body.calibrating .project-only, body:not(.calibrating) .cal-only { display: none; }
 </style>
@@ -169,6 +172,8 @@
       <label id="drop">Drop a PDF pattern here<br>or click to choose<input id="file" type="file" accept="application/pdf,.pdf"></label>
       <p id="status"></p>
     </fieldset>
+
+    <fieldset id="recent"></fieldset>
 
     <fieldset class="page-only">
       <legend>Page</legend>
@@ -260,6 +265,7 @@
 <script src="js/geometry.js"></script>
 <script src="js/store.js"></script>
 <script src="js/render.js"></script>
+<script src="js/projects.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
