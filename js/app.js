@@ -124,6 +124,7 @@ function setCorners(corners) {
 let badTimer;
 function flashBad() {
   body.classList.add("bad-quad");
+  $("calMsg").style.color = "";
   $("calMsg").textContent = "Corners must stay in order: top-left, top-right, bottom-right, bottom-left.";
   clearTimeout(badTimer);
   badTimer = setTimeout(() => { body.classList.remove("bad-quad"); $("calMsg").textContent = ""; }, 1600);
@@ -178,6 +179,7 @@ function usePreset() {
   if (!setCorners(p.corners)) setCorners(defaultCorners(S.edit));
   // corners only fit the window size they were made at: say so instead of saving a wrong one
   const now = screenNow();
+  $("calMsg").style.color = "";
   if (p.screen && (Math.abs(p.screen.w - now.w) > 2 || Math.abs(p.screen.h - now.h) > 2))
     $("calMsg").textContent = `“${p.name}” was made at ${p.screen.w}×${p.screen.h}${p.screen.fullscreen ? " full screen" : ""}; this window is ${now.w}×${now.h}. Match that first, or re-check the corners.`;
 }
@@ -188,6 +190,190 @@ function deletePreset() {
 }
 function cancelCalibration() {          // puts the previous calibration back (PP #436, #312)
   S.edit = null; setMode(false); setCorners(S.cal.corners);
+}
+
+/* ================= calibrating from a photo (PP #372) ================= */
+// Dots at known pixels -> a photo of the table -> tap the 4 mat corners -> corner handles.
+// The maths is in js/autocal.js. The photo is read in this page and never leaves it.
+const PH = { dots: null, img: null, found: null, taps: [], drag: -1, off: [0, 0] };
+const dotsOn = () => body.classList.contains("dots-on");
+function showDots(on = !dotsOn()) {
+  const el = document.getElementById("dots");          // always on the projector window
+  if (on) {
+    // outside #stage, so the lens filter doesn't move them: they sit at the same "seen" pixels as the handles
+    const W = innerWidth, H = innerHeight, m = PP.autocal.markers(W, H), svg = el.querySelector("svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.innerHTML = m.pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${m.r}"/>`).join("");
+    PH.dots = { pts: m.pts, screen: screenNow() };
+  }
+  if (!on) stopCamera();
+  body.classList.toggle("dots-on", on); el.hidden = !on;
+  $("dotsBtn").textContent = on ? "Hide dots" : "Show dots";
+}
+document.getElementById("dots").addEventListener("click", () => showDots(false));
+
+// Taking the photo from this page (one phone does it all). A phone mirrors its screen to the
+// projector, so opening the camera app would replace the dots on the table with the camera's
+// screen. Here the dots stay up: the preview helps aim, and it is hidden for the shot itself.
+let cam = null;
+const camEl = (id) => document.getElementById(id);
+async function startCamera() {
+  if (!S.edit) return;
+  try {
+    cam = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+  } catch (_) {
+    $("calMsg").style.color = "";
+    $("calMsg").textContent = "The camera didn't start. Allow it for this page, or use the camera app with a second phone and “Choose photo”.";
+    return;
+  }
+  showDots(true);
+  const v = camEl("camVideo"); v.srcObject = cam; v.play().catch(() => {});
+  camEl("cam").hidden = false;
+}
+function stopCamera() {
+  if (cam) cam.getTracks().forEach((t) => t.stop());
+  cam = null;
+  const v = camEl("camVideo"); v.srcObject = null; camEl("cam").hidden = true;
+}
+async function shoot() {
+  const v = camEl("camVideo");
+  camEl("cam").hidden = true;                                  // only the dots on the table now
+  await new Promise((r) => setTimeout(r, 700));                // the camera sees the preview gone, the hand settles
+  if (!cam || !v.videoWidth) { showDots(false); return; }
+  const k = Math.min(1, 2000 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement("canvas");
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  usePhoto(c);
+}
+camEl("cam").addEventListener("click", (e) => e.stopPropagation());   // its buttons don't dismiss the dots
+
+const photoOpen = () => !$("photoView").hidden;
+function photoMsg(text, bad) { const m = $("photoMsg"); m.textContent = text; m.classList.toggle("bad", !!bad); }
+async function openPhoto(file) {
+  if (!S.edit) return;
+  showDots(false);
+  const url = URL.createObjectURL(file);
+  let c;
+  try {
+    const im = new Image(); im.src = url; await im.decode();
+    // one working copy for finding the dots, showing the photo and tapping: their pixels always agree
+    const k = Math.min(1, 2000 / Math.max(im.naturalWidth, im.naturalHeight));
+    c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+    c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+  } catch (_) {
+    $("calMsg").textContent = "Couldn't open that photo. Try a JPEG or PNG.";
+    return;
+  } finally { URL.revokeObjectURL(url); }
+  usePhoto(c);
+}
+function usePhoto(c) {
+  showDots(false);
+  PH.img = c; PH.taps = []; PH.drag = -1;
+  const dots = PH.dots || { pts: PP.autocal.markers(innerWidth, innerHeight).pts, screen: screenNow() };
+  const { blobs } = PP.autocal.detect(c.getContext("2d").getImageData(0, 0, c.width, c.height));
+  const r = PP.autocal.match(dots.pts, blobs);
+  PH.found = r.H ? Object.assign(r, { screen: dots.screen }) : null;
+  $("panel").classList.remove("hidden"); $("panel").classList.add("photo-mode"); $("photoView").hidden = false;
+  if (PH.found) photoMsg("Found the 6 dots. Now tap the 4 corners of the grid area, in any order. Drag a point to fine-tune it.");
+  else if (r.error === "few") photoMsg(`Found ${r.found} bright spot${r.found === 1 ? "" : "s"}, need the 6 dots. Retake it with every dot on the table and the room light on.`, true);
+  else photoMsg("Something else bright is in the photo (a lamp, a window, glare), so the dots can't be told apart. Retake it without that.", true);
+  updatePhotoButtons();
+  requestAnimationFrame(() => drawPhoto());
+}
+function closePhoto() {
+  $("photoView").hidden = true; $("panel").classList.remove("photo-mode");
+  PH.img = null; PH.found = null; PH.taps = []; PH.drag = -1;
+  $("photoFile").value = "";
+}
+function updatePhotoButtons() {
+  $("photoUse").disabled = !(PH.found && PH.taps.length === 4);
+  $("photoUndo").disabled = !PH.taps.length;
+}
+function photoFit() {
+  const c = $("photoCanvas"), r = c.getBoundingClientRect(), img = PH.img;
+  const k = Math.min(r.width / img.width, r.height / img.height);
+  return { c, r, k, ox: (r.width - img.width * k) / 2, oy: (r.height - img.height * k) / 2 };
+}
+function drawPhoto(at) {
+  if (!PH.img) return;
+  const { c, r, k, ox, oy } = photoFit(), img = PH.img;
+  const dpr = (c.ownerDocument.defaultView || window).devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.drawImage(img, ox, oy, img.width * k, img.height * k);
+  const P = ([x, y]) => [ox + x * k, oy + y * k];
+  if (PH.found) {
+    g.strokeStyle = "#4cd964"; g.lineWidth = 2;
+    PH.found.photo.forEach((p) => { const [x, y] = P(p); g.beginPath(); g.arc(x, y, 9, 0, 7); g.stroke(); });
+  }
+  if (PH.taps.length === 4) {
+    g.strokeStyle = "rgba(255,59,107,.7)"; g.lineWidth = 1; g.beginPath();
+    const ord = PH.taps.map((p) => P(p)), cx = ord.reduce((a, p) => a + p[0], 0) / 4, cy = ord.reduce((a, p) => a + p[1], 0) / 4;
+    ord.sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+    ord.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke();
+  }
+  g.strokeStyle = "#ff3b6b"; g.fillStyle = "#ff3b6b"; g.lineWidth = 1.5; g.font = "12px sans-serif";
+  PH.taps.forEach((p, i) => {
+    const [x, y] = P(p);
+    g.beginPath(); g.arc(x, y, 10, 0, 7); g.moveTo(x - 16, y); g.lineTo(x + 16, y); g.moveTo(x, y - 16); g.lineTo(x, y + 16); g.stroke();
+    g.fillText(String(i + 1), x + 12, y - 12);
+  });
+  // magnifier while dragging a point: a finger hides the corner it is placing
+  if (PH.drag >= 0) {
+    const p = PH.taps[PH.drag], S0 = 160, z = Math.max(3 * k, 2), half = S0 / 2 / z;
+    const lx = P(p)[0] < r.width / 2 ? r.width - S0 - 8 : 8, ly = 8;
+    g.save(); g.beginPath(); g.rect(lx, ly, S0, S0); g.clip();
+    g.fillStyle = "#000"; g.fillRect(lx, ly, S0, S0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(img, p[0] - half, p[1] - half, 2 * half, 2 * half, lx, ly, S0, S0);
+    g.strokeStyle = "#ff3b6b"; g.beginPath();
+    g.moveTo(lx, ly + S0 / 2); g.lineTo(lx + S0, ly + S0 / 2); g.moveTo(lx + S0 / 2, ly); g.lineTo(lx + S0 / 2, ly + S0); g.stroke();
+    g.restore(); g.strokeStyle = "#fff"; g.strokeRect(lx, ly, S0, S0);
+  }
+}
+function bindPhoto() {
+  const c = $("photoCanvas");
+  const toPhoto = (e) => { const { r, k, ox, oy } = photoFit(); return [(e.clientX - r.left - ox) / k, (e.clientY - r.top - oy) / k]; };
+  c.addEventListener("pointerdown", (e) => {
+    if (!PH.found) return;
+    e.preventDefault();
+    const p = toPhoto(e), { k } = photoFit();
+    let i = -1, best = 24 / k;          // grab a point within 24 css px
+    PH.taps.forEach((q, n) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < best) { best = d; i = n; } });
+    if (i < 0) { if (PH.taps.length >= 4) return; PH.taps.push(p); i = PH.taps.length - 1; }
+    PH.drag = i; PH.off = [PH.taps[i][0] - p[0], PH.taps[i][1] - p[1]];
+    try { c.setPointerCapture(e.pointerId); } catch (_) {}
+    drawPhoto(); updatePhotoButtons();
+  });
+  c.addEventListener("pointermove", (e) => {
+    if (PH.drag < 0) return;
+    const p = toPhoto(e);
+    PH.taps[PH.drag] = [p[0] + PH.off[0], p[1] + PH.off[1]];
+    drawPhoto();
+  });
+  const up = () => { if (PH.drag < 0) return; PH.drag = -1; drawPhoto(); updatePhotoButtons(); };
+  c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+}
+function usePhotoCorners() {
+  if (!PH.found || PH.taps.length !== 4 || !S.edit) return;
+  const corners = PP.autocal.cornersFromPhoto(PH.found.H, PH.taps);
+  if (!corners || !geo.isGoodQuad(corners)) {
+    photoMsg("Those taps don't make a usable shape on the screen. Check each point sits on a grid corner.", true);
+    return;
+  }
+  const screen = PH.found.screen;
+  closePhoto();
+  if (!setCorners(corners)) return;
+  const now = screenNow(), W = innerWidth, H = innerHeight;
+  let msg = "Corners set from the photo. Check them on the mat, nudge if needed, then Save.";
+  if (corners.some(([x, y]) => x < 0 || y < 0 || x > W || y > H)) msg += " Some corners are off the screen: the projection doesn't reach the whole mat.";
+  if (Math.abs(screen.w - now.w) > 2 || Math.abs(screen.h - now.h) > 2)
+    msg = `The dots were shown at ${screen.w}×${screen.h}; this window is ${now.w}×${now.h}. Show the dots and take the photo again at this size.`;
+  $("calMsg").textContent = msg;
+  $("calMsg").style.color = msg.startsWith("Corners set") ? "var(--ok)" : "";
 }
 
 // Has the screen changed since calibrating? (PP #309, #280, #429, #203)
@@ -253,7 +439,7 @@ function diagAdvice() {
     `${a} ↔ ${b} is ${Math.abs(err).toFixed(1)} mm too ${err > 0 ? "long" : "short"}: move both ${err > 0 ? "in" : "out"} along it about ${Math.max(1, Math.round(Math.abs(err) / 2 * px))} px each. `;
   const msg = say(d1 - D, "Top-left", "bottom-right") + say(d2 - D, "top-right", "bottom-left");
   out.textContent = msg || "Both diagonals match: the corners are square.";
-  out.style.color = msg ? "var(--accent)" : "var(--grid)";
+  out.style.color = msg ? "var(--accent)" : "var(--ok)";
 }
 function drawCheck() {
   const g = $("check");
@@ -661,7 +847,7 @@ function setMode(cal) {
   body.classList.toggle("calibrating", cal);
   $("tabCal").classList.toggle("on", cal); $("tabProj").classList.toggle("on", !cal);
   $("stage").classList.toggle("drag-pattern", !cal);
-  if (!cal) selectHandle(-1);
+  if (!cal) { selectHandle(-1); showDots(false); if (photoOpen()) closePhoto(); }
   wakeLock(!cal);
   if (S.H) { drawGrid(); drawCheck(); placeWarning(); drawMeasure(); }
 }
@@ -767,12 +953,13 @@ function openControlWindow() {
   ctl = w;
   const d = w.document;
   d.open();
-  d.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Controls · Pattern Projector</title>
+  d.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Controls · Pleats Projector</title>
     <meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>`);
   d.close();
+  d.documentElement.classList.add("ctl");
   d.head.append(Object.assign(d.createElement("style"), {
     textContent: document.querySelector("style").textContent +
-      `html, body { overflow: auto; } #panel { position: static; width: auto; max-height: none; border: 0; border-radius: 0; }
+      `html, body { overflow: auto; } #panel { position: static; width: auto; max-height: none; border: 0; border-radius: 0; outline: 0; }
        #hidePanel, .main-only, .fs { display: none !important; } .ctl-only { display: block !important; }`,
   }));
   d.body.className = body.className;
@@ -780,6 +967,7 @@ function openControlWindow() {
   $("panel").classList.remove("hidden");
   body.classList.add("remote");
   w.addEventListener("keydown", onKey);
+  w.addEventListener("resize", () => PH.img && drawPhoto());
   ["dragenter", "dragover", "dragleave", "drop"].forEach((t) => w.addEventListener(t, onDragEvent));
   // when the window is closed, take the panel back first (window.closed is already true here)
   w.addEventListener("pagehide", () => dockPanel(w));
@@ -824,6 +1012,7 @@ document.querySelectorAll(".fs").forEach((b) => (b.onclick = toggleFs));
 $("showPanel").onclick = () => (ctl && !ctl.closed ? ctl.focus() : $("panel").classList.remove("hidden"));
 $("hidePanel").onclick = () => $("panel").classList.add("hidden");
 addEventListener("resize", () => {
+  if (PH.img) drawPhoto();
   if (S.H && !S.edit) setCorners(active().corners);   // lens map and homography follow the window size
   placeWarning();
   // corners made while the window had no size (opened hidden) are replaced once it has one
@@ -846,6 +1035,16 @@ $("lensK").oninput = $("lensCy").oninput = readLens;
 $("lensReset").onclick = () => { $("lensK").value = 0; $("lensCy").value = 50; readLens(); };
 $("diag1").oninput = $("diag2").oninput = diagAdvice;
 $("presetSave").onclick = savePreset;
+$("dotsBtn").onclick = () => showDots();
+$("photoFile").onchange = (e) => e.target.files[0] && openPhoto(e.target.files[0]);
+$("photoUse").onclick = usePhotoCorners;
+$("camBtn").onclick = startCamera;
+$("camBtn").hidden = !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+camEl("camShoot").onclick = shoot;
+camEl("camCancel").onclick = () => showDots(false);
+$("photoUndo").onclick = () => { PH.taps.pop(); drawPhoto(); updatePhotoButtons(); };
+$("photoCancel").onclick = closePhoto;
+bindPhoto();
 $("presetName").onkeydown = (e) => { if (e.key === "Enter") savePreset(); };
 $("presetUse").onclick = usePreset;
 $("presetDel").onclick = deletePreset;
@@ -881,6 +1080,9 @@ function onKey(e) {
   const t = e.target;
   if ((t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "range") || t.tagName === "SELECT") return;
   const k = e.key;
+  // any key brings the panel back after the photo, and isn't also a click on a focused button
+  if (dotsOn()) { if (!cam || k === "Escape") { e.preventDefault(); showDots(false); } return; }
+  if (photoOpen()) { if (k === "Escape") closePhoto(); return; }
   if (k === "h" || k === "H") { if (!ctl) $("panel").classList.toggle("hidden"); return; }
   if (k === "b" || k === "B") { setBlank(!S.blank); return; }     // PP #184
   if (S.blank) return;
@@ -927,5 +1129,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { S, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { S, PH, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();
