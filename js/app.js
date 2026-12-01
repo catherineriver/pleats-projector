@@ -102,6 +102,10 @@ function usePreset() {
   S.edit = clone(p);
   $("matW").value = p.matW; $("matH").value = p.matH; $("unit").value = p.unit;
   if (!setCorners(p.corners)) setCorners(defaultCorners(S.edit));
+  // corners only fit the window size they were made at: say so instead of saving a wrong one
+  const now = screenNow();
+  if (p.screen && (Math.abs(p.screen.w - now.w) > 2 || Math.abs(p.screen.h - now.h) > 2))
+    $("calMsg").textContent = `“${p.name}” was made at ${p.screen.w}×${p.screen.h}${p.screen.fullscreen ? " full screen" : ""}; this window is ${now.w}×${now.h}. Match that first, or re-check the corners.`;
 }
 function deletePreset() {
   const all = presets(), n = $("presetSel").value;
@@ -846,5 +850,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { S, openPdf, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { S, openPdf, usePreset, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();

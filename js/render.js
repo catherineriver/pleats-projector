@@ -118,6 +118,8 @@ PP.render = (() => {
         inner = p.task;
         await p.task.promise;
         const col = i % cols, row = Math.floor(i / cols);
+        // On paper colours, multiply: a later page's blank margin must not paint over lines in the overlap
+        ctx.globalCompositeOperation = opts.color ? "source-over" : "multiply";
         ctx.drawImage(p.canvas, trim.l * q, trim.t * q, cw * q, ch * q, col * sx * q, row * sy * q, cw * q, ch * q);
       }
       return canvas;
