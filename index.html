@@ -26,6 +26,7 @@
   #grid line { stroke: var(--grid); }
   #grid .minor { stroke-width: .5; opacity: .5; }
   #grid .major { stroke-width: 1.2; opacity: .9; }
+  #grid .diag { stroke: var(--handle); stroke-width: .6; stroke-dasharray: 6 4; }
   #grid .edge { fill: none; stroke: var(--handle); stroke-width: 2; }
   body.bad-quad #grid .edge, body.bad-quad #grid line { stroke: var(--bad); }
   #pattern { transform-origin: 0 0; }
@@ -170,6 +171,23 @@
         <button class="btn fs">Full screen</button>
       </div>
     </fieldset>
+    <fieldset>
+      <legend>Check it's square</legend>
+      <p class="hint" style="margin-top:0">Measure both dashed diagonals on the table. Each should be <b id="diagExpect"></b>.</p>
+      <div class="row">
+        <input id="diag1" type="number" min="0" step="0.1" aria-label="Diagonal top-left to bottom-right" title="top-left ↔ bottom-right"> <span id="diagUnit1"></span>
+        <input id="diag2" type="number" min="0" step="0.1" aria-label="Diagonal top-right to bottom-left" title="top-right ↔ bottom-left"> <span id="diagUnit2"></span>
+      </div>
+      <p class="hint" id="diagMsg"></p>
+    </fieldset>
+    <fieldset>
+      <legend>Saved setups</legend>
+      <div class="row"><select id="presetSel" aria-label="Saved setup" style="flex:1"></select>
+        <button class="btn small" id="presetUse">Use</button><button class="btn small" id="presetDel" title="Delete setup">✕</button></div>
+      <div class="row"><input id="presetName" class="text" placeholder="Name, e.g. Dining table" aria-label="Setup name">
+        <button class="btn small" id="presetSave">Save as</button></div>
+      <p class="hint">One per table or projector position. “Use” loads it here; check it, then Save.</p>
+    </fieldset>
     <div class="row">
       <button id="saveCal" class="btn primary" style="flex:1">Save calibration</button>
       <button id="cancelCal" class="btn">Cancel</button>
@@ -208,7 +226,9 @@
         <input id="trim_r" type="number" min="0" step="0.5" aria-label="Trim right" title="right">
         <input id="trim_b" type="number" min="0" step="0.5" aria-label="Trim bottom" title="bottom">
         <input id="trim_l" type="number" min="0" step="0.5" aria-label="Trim left" title="left"></div>
-      <p class="hint">Raise the trim until lines meet across the joins. Use 0 or x in Pages for an empty spot, e.g. <code>1-3, x, 4-6</code>.</p>
+      <div class="row"><label class="hint" style="margin:0;width:62px" for="stOverlap">Overlap, mm</label>
+        <input id="stOverlap" type="number" min="0" step="0.5"></div>
+      <p class="hint">Raise the trim until lines meet across the joins. If the pattern says to overlap pages, trim the outer margin and set the overlap instead. Use 0 or x in Pages for an empty spot, e.g. <code>1-3, x, 4-6</code>.</p>
     </fieldset>
 
     <fieldset class="page-only" id="layersBox">

@@ -91,12 +91,16 @@ PP.render = (() => {
   // Tile home-print pages into one sheet. pages: page numbers, 0 = blank tile.
   // trim: mm cut from each page edge {t, r, b, l}. Every tile gets the size of the
   // first page's trimmed area, so pages with different margins still line up (PP #142).
-  async function renderStitched(pdf, pages, cols, trim, opts) {
+  // overlap: mm each tile overlaps the one before it, for patterns printed with an
+  // "overlap here" margin instead of a cut line (PP #179). Later pages are drawn on top.
+  async function renderStitched(pdf, pages, cols, trim, opts, overlap = 0) {
     const first = await pdf.getPage(pages.find((n) => n > 0) || 1);
     const size = pageMM(first);
     const cw = Math.max(1, size.w - trim.l - trim.r), ch = Math.max(1, size.h - trim.t - trim.b);
     const rows = Math.ceil(pages.length / cols);
-    const wMM = cw * cols, hMM = ch * rows;
+    const ov = Math.min(overlap, cw - 1, ch - 1);
+    const sx = cw - ov, sy = ch - ov;                  // step between tiles
+    const wMM = sx * (cols - 1) + cw, hMM = sy * (rows - 1) + ch;
     const q = densityFor(wMM, hMM, opts.pxPerMM);
     const canvas = document.createElement("canvas");
     canvas.width = Math.floor(wMM * q); canvas.height = Math.floor(hMM * q);
@@ -114,7 +118,7 @@ PP.render = (() => {
         inner = p.task;
         await p.task.promise;
         const col = i % cols, row = Math.floor(i / cols);
-        ctx.drawImage(p.canvas, trim.l * q, trim.t * q, cw * q, ch * q, col * cw * q, row * ch * q, cw * q, ch * q);
+        ctx.drawImage(p.canvas, trim.l * q, trim.t * q, cw * q, ch * q, col * sx * q, row * sy * q, cw * q, ch * q);
       }
       return canvas;
     })();

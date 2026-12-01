@@ -76,6 +76,38 @@ function saveCalibration() {
   setCorners(S.cal.corners);
   if (S.pdf) renderPage();
 }
+// Named calibrations, e.g. "Dining table" and "Cutting table" (PP #398, #229)
+const presets = () => store.get("presets", {});
+function refreshPresets() {
+  const sel = $("presetSel"), names = Object.keys(presets()).sort();
+  sel.replaceChildren(...names.map((n) => new Option(n, n)));
+  $("presetUse").disabled = $("presetDel").disabled = sel.disabled = !names.length;
+  if (S.cal && S.cal.name && names.includes(S.cal.name)) sel.value = S.cal.name;
+}
+function savePreset() {
+  const name = $("presetName").value.trim();
+  if (!name || !S.edit) return;
+  if (!geo.isGoodQuad(S.edit.corners)) { flashBad(); return; }
+  S.edit.name = name;
+  const all = presets();
+  all[name] = Object.assign(clone(S.edit), { screen: screenNow(), savedAt: new Date().toISOString() });
+  store.set("presets", all);
+  $("presetName").value = "";
+  saveCalibration();
+  refreshPresets();
+}
+function usePreset() {
+  const p = presets()[$("presetSel").value];
+  if (!p || !S.edit) return;
+  S.edit = clone(p);
+  $("matW").value = p.matW; $("matH").value = p.matH; $("unit").value = p.unit;
+  if (!setCorners(p.corners)) setCorners(defaultCorners(S.edit));
+}
+function deletePreset() {
+  const all = presets(), n = $("presetSel").value;
+  if (!n) return;
+  delete all[n]; store.set("presets", all); refreshPresets();
+}
 function cancelCalibration() {          // puts the previous calibration back (PP #436, #312)
   S.edit = null; setMode(false); setCorners(S.cal.corners);
 }
@@ -123,6 +155,27 @@ function drawGrid() {
   for (let k = 0; k * step <= w + 0.01; k++) line(k * step, 0, k * step, h, k);
   for (let k = 0; k * step <= h + 0.01; k++) line(0, k * step, w, k * step, k);
   g.appendChild(svgEl("rect", { x: 0, y: 0, width: w, height: h, class: "edge" }));
+  if (S.edit) {        // diagonals: measure both with a tape to check the corners (PP #231, #140, #218)
+    g.appendChild(svgEl("line", { x1: 0, y1: 0, x2: w, y2: h, class: "diag" }));
+    g.appendChild(svgEl("line", { x1: w, y1: 0, x2: 0, y2: h, class: "diag" }));
+    const d = Math.hypot(w, h);
+    $("diagExpect").textContent = S.edit.unit === "in" ? (d / 25.4).toFixed(2) + " in" : (d / 10).toFixed(1) + " cm";
+    $("diagUnit1").textContent = $("diagUnit2").textContent = S.edit.unit;
+  }
+}
+// Measured diagonals on the table -> which corners to move, and roughly how far
+function diagAdvice() {
+  const u = MM[S.edit.unit], { w, h } = matMM(S.edit), D = Math.hypot(w, h);
+  const d1 = parseFloat($("diag1").value) * u, d2 = parseFloat($("diag2").value) * u;
+  const out = $("diagMsg");
+  if (!(d1 > 0 && d2 > 0)) { out.textContent = ""; return; }
+  const tol = Math.max(1, D * 0.001);    // 1 mm, or 0.1 % on big tables
+  const px = screenPxPerMM();
+  const say = (err, a, b) => Math.abs(err) <= tol ? "" :
+    `${a} ↔ ${b} is ${Math.abs(err).toFixed(1)} mm too ${err > 0 ? "long" : "short"}: move both ${err > 0 ? "in" : "out"} along it about ${Math.max(1, Math.round(Math.abs(err) / 2 * px))} px each. `;
+  const msg = say(d1 - D, "Top-left", "bottom-right") + say(d2 - D, "top-right", "bottom-left");
+  out.textContent = msg || "Both diagonals match: the corners are square.";
+  out.style.color = msg ? "var(--accent)" : "var(--grid)";
 }
 function drawCheck() {
   const g = $("check");
@@ -465,7 +518,7 @@ async function doRender() {
   const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null };
   const st = S.stitch;
   const r = current = st
-    ? await render.renderStitched(S.pdf, parsePages(st.pages, S.pdf.numPages), Math.max(1, st.cols | 0), st.trim, opts)
+    ? await render.renderStitched(S.pdf, parsePages(st.pages, S.pdf.numPages), Math.max(1, st.cols | 0), st.trim, opts, st.overlap || 0)
     : await render.renderPage(page, opts);
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
@@ -499,12 +552,14 @@ function syncStitchInputs() {
   const st = S.stitch;
   $("stPages").value = st.pages; $("stCols").value = st.cols;
   for (const k of ["t", "r", "b", "l"]) $("trim_" + k).value = st.trim[k];
+  $("stOverlap").value = st.overlap || 0;
 }
 function readStitch() {
   const st = S.stitch;
   st.pages = $("stPages").value;
   st.cols = Math.max(1, parseInt($("stCols").value, 10) || 1);
   for (const k of ["t", "r", "b", "l"]) st.trim[k] = Math.max(0, parseFloat($("trim_" + k).value) || 0);
+  st.overlap = Math.max(0, parseFloat($("stOverlap").value) || 0);
   if ($("trimSame").checked) {
     const v = st.trim.t;
     for (const k of ["r", "b", "l"]) { st.trim[k] = v; $("trim_" + k).value = v; }
@@ -708,6 +763,12 @@ $("popOut").onclick = openControlWindow;
 $("dock").onclick = () => { const w = ctl; dockPanel(w); if (w) w.close(); };
 $("stage").addEventListener("dblclick", () => { if (!S.edit && !S.measuring) toggleFs(); });   // full screen from the projector window itself
 bindMini();
+$("diag1").oninput = $("diag2").oninput = diagAdvice;
+$("presetSave").onclick = savePreset;
+$("presetName").onkeydown = (e) => { if (e.key === "Enter") savePreset(); };
+$("presetUse").onclick = usePreset;
+$("presetDel").onclick = deletePreset;
+refreshPresets();
 $("scale").onchange = (e) => setScale(parseFloat(e.target.value) / 100);
 $("scale100").onclick = () => setScale(1);
 $("measureBtn").onclick = () => setMeasuring(!S.measuring);
@@ -719,7 +780,7 @@ $("page").onchange = (e) => {
   } else { S.stitch = null; S.pageNum = +e.target.value; }
   syncStitchInputs(); S.pat.w = 0; listSig = ""; renderPage().then(saveState);
 };
-["stPages", "stCols", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
+["stPages", "stCols", "stOverlap", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
 $("trimSame").onchange = readStitch;
 $("allOn").onclick = () => setAllLayers(true);
 $("allOff").onclick = () => setAllLayers(false);
