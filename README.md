@@ -47,6 +47,7 @@ python3 tools/make-test-pdf.py    # examples/test-pattern.pdf: 10 cm square, 50 
 python3 tools/make-tiled-pdf.py   # examples/test-a4-tiles.pdf: 2×2 A4 pages to join
 python3 tests/control_window.py   # headless Chrome over file://: the separate control window
 python3 tests/measure.py          # measure lines and scale
+python3 tests/calibration.py      # diagonals, named setups, overlap, lens
 ```
 
 `tests/file-protocol.html` must print PASS when double-clicked. [ISSUES-MAP.md](ISSUES-MAP.md) lists what Pattern Projector users ran into and how this app handles each one.
@@ -59,7 +60,8 @@ python3 tests/measure.py          # measure lines and scale
 - [x] Thicker lines and single-colour lines
 - [x] Saved patterns, separate control window, overview
 - [x] Measure tool and scale in %
-- [ ] Lens correction, named calibrations
+- [x] Lens correction, named calibrations, diagonal check, page overlap
+- [ ] Calibrate from a phone photo
 - [ ] SVG and DXF import
 - [ ] Installable offline app (PWA)
 

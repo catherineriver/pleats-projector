@@ -23,9 +23,9 @@ Status:
 | #347 | Default corners ignore the mat's aspect ratio | Default corners use the mat's width and height | done |
 | #187 #183 | Selected corner not obvious; no Shift-Tab | Selected corner is filled; Tab / Shift-Tab cycle corners | done |
 | #334 #114 | Whole page moves or corners reset while dragging on iPad / during refresh | `touch-action: none` on the stage, calibration only changes on pointer events | done, iPad untested |
-| #231 #140 #218 | Help getting corners square | Planned: show the measured diagonal difference while calibrating | planned |
-| #436 (lens) | Barrel / pincushion distortion that 4 corners can't fix | Planned: one radial lens-correction slider applied on top of the homography | planned |
-| #372 | Auto calibration | Planned: calibrate from a phone photo of projected markers | planned |
+| #231 #140 #218 | Help getting corners square | Calibrate draws both diagonals and shows their expected length; type what the tape measure says and it names the two corners to move and about how many pixels | done |
+| #436 (lens) | Barrel / pincushion distortion that 4 corners can't fix | "Lens" sliders (bend + centre height) warp the projection with an SVG displacement filter; the corners stay on the handles and dragging/measuring use the same correction. Lines lose anti-aliasing (1 px steps) while it is on. Chrome only so far | done, Safari/Firefox untested |
+| #372 | Auto calibration | Not built: needs marker detection and recovering the mat from a perspective photo. Kept as its own project | planned |
 | #363 | "LU matrix is singular" crash | Degenerate corners are refused before solving, and a calibration that makes no shape (e.g. made while the window had no size) is never saved | done |
 
 ## Rendering and lines
@@ -60,7 +60,7 @@ Status:
 |---|---|---|---|
 | #416 #393 #415 #88 #276 #310 | Menus sit on the projection, get cut off at the top, or cover the corners | "⧉ Own window" moves the panel into a separate window (works on `file://` too); the projector window shows only the pattern. Double-click the projector for full screen. Tested in Chrome, not yet in Safari/Firefox | done, Safari untested |
 | #272 #215 #327 #436 #129 #150 | Layers, position, stitching lost on reload or next day; file won't reopen | Projects saved in the browser (IndexedDB): the PDF plus position, rotation, layers and page joining. The last 10 reopen from the panel. Without storage (some private windows) the list shows a hint and the app still works | done |
-| #398 #229 | Calibration presets for different setups | Planned: named calibrations | planned |
+| #398 #229 | Calibration presets for different setups | "Saved setups": save a calibration by name, load it later; a warning shows if it was made at another window size | done |
 | #335 | Projector sleeps while cutting | Screen wake lock while projecting | done, iPad untested |
 | #309 #373 #188 #269 #213 #385 | Full screen quirks (F11 vs button, iOS) | The app checks the real window size, not how full screen was entered | done |
 | #404 | White borders on iPhone PWA | `viewport-fit=cover` | done, untested |
@@ -72,7 +72,7 @@ Status:
 |---|---|---|---|
 | (core gap) | A4 / Letter patterns must be tiled | Pages are joined automatically when the PDF is a pile of A4/Letter pages: columns, page list with empty spots, trim per side | done |
 | #142 #166 #150 | Different margins, keyboard in inputs, position reset on every change | Every tile is sized from the first page's trimmed area; inputs keep normal keyboard editing; changing the join keeps the pattern where it is | done |
-| #179 #233 #251 | Overlap instead of trim, steppers, measuring the overlap | Planned | planned |
+| #179 #233 #251 | Overlap instead of trim, steppers, measuring the overlap | "Overlap, mm" next to trim; overlapping pages are multiplied, so lines under the next page's margin stay. Native number inputs have steppers; the measure tool measures an overlap | done |
 | #380 | Context menu on long-press increment buttons (Chrome OS) | Native number inputs, no custom hold-to-repeat buttons | design |
 
 ## Platforms and install
