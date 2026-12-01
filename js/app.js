@@ -34,14 +34,88 @@ function defaultCorners(c) {
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
+/* ================= lens correction (PP #436) ================= */
+// Some projectors bend straight lines (barrel / pincushion). Four corners can't fix that, so
+// the stage is warped by an SVG displacement filter: what shows at screen point q is what
+// was laid out at p = q + d(q), with d radial around an optical centre. The centre's height
+// is adjustable because many projectors throw off-axis.
+const lensOf = (c = active()) => (c && c.lens) || { k: 0, cy: 0.5 };
+function lensD([x, y], c) {
+  const L = lensOf(c), W = innerWidth, H = innerHeight;
+  if (!L.k || !W || !H) return [0, 0];       // no lens, or a window with no size yet
+  const cx = W / 2, cy = L.cy * H, R2 = (W * W + H * H) / 4;
+  const vx = x - cx, vy = y - cy, r2 = (vx * vx + vy * vy) / R2;
+  return [L.k * vx * r2, L.k * vy * r2];
+}
+const visToLayout = (q, c) => { const d = lensD(q, c); return [q[0] + d[0], q[1] + d[1]]; };
+function layoutToVis(p, c) {          // solve q + d(q) = p
+  let q = p.slice();
+  for (let i = 0; i < 8; i++) { const d = lensD(q, c); q = [p[0] - d[0], p[1] - d[1]]; }
+  return q;
+}
+const screenToMat = (x, y) => geo.apply(S.Hinv, ...visToLayout([x, y]));
+const matToScreen = (x, y) => layoutToVis(geo.apply(S.H, x, y));
+
+let lensKey = "", lensTimer;
+// Building the map takes ~0.1-0.4 s (PNG encode), so slider drags rebuild it once they pause
+function applyLens() {
+  const L = lensOf(), stage = $("stage");
+  clearTimeout(lensTimer);
+  if (!L.k) { stage.style.filter = ""; lensKey = ""; return; }
+  const W = innerWidth, H = innerHeight, key = [L.k, L.cy, W, H].join();
+  if (key === lensKey) return;
+  if (lensKey) { lensTimer = setTimeout(() => buildLens(L, W, H, key), 120); return; }
+  buildLens(L, W, H, key);
+}
+function buildLens(L, W, H, key) {
+  lensKey = key;
+  // full-size map: browsers don't interpolate a smaller one, which steps the lines
+  const mw = Math.max(2, Math.round(W)), mh = Math.max(2, Math.round(H));
+  let max = 0;
+  const ds = new Float32Array(mw * mh * 2);
+  for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) {
+    const d = lensD([(i + 0.5) * W / mw, (j + 0.5) * H / mh]);
+    ds[2 * (j * mw + i)] = d[0]; ds[2 * (j * mw + i) + 1] = d[1];
+    max = Math.max(max, Math.abs(d[0]), Math.abs(d[1]));
+  }
+  const scale = 2 * max + 1;
+  const cv = document.createElement("canvas"); cv.width = mw; cv.height = mh;
+  const g = cv.getContext("2d"), img = g.createImageData(mw, mh);
+  for (let n = 0; n < mw * mh; n++) {
+    img.data[4 * n] = Math.round((ds[2 * n] / scale + 0.5) * 255);
+    img.data[4 * n + 1] = Math.round((ds[2 * n + 1] / scale + 0.5) * 255);
+    img.data[4 * n + 2] = 128; img.data[4 * n + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const f = $("lens"), fi = $("lensMap"), fd = $("lensDisp");
+  for (const el of [f, fi]) { el.setAttribute("width", W); el.setAttribute("height", H); }
+  fi.setAttribute("href", cv.toDataURL());
+  fd.setAttribute("scale", scale);
+  stage.style.filter = "url(#lens)";
+}
+function readLens() {
+  if (!S.edit) return;
+  S.edit.lens = { k: Math.max(-0.08, Math.min(0.08, parseFloat($("lensK").value) / 100 || 0)),
+                  cy: Math.max(-0.5, Math.min(1.5, parseFloat($("lensCy").value) / 100)) };
+  if (!Number.isFinite(S.edit.lens.cy)) S.edit.lens.cy = 0.5;
+  setCorners(S.edit.corners);
+}
+function syncLensInputs() {
+  const L = lensOf();
+  $("lensK").value = +(L.k * 100).toFixed(1); $("lensCy").value = Math.round(L.cy * 100);
+  $("lensKVal").textContent = L.k ? (L.k > 0 ? "+" : "") + (L.k * 100).toFixed(1) : "off";
+}
+
 /* ================= calibration ================= */
 function setCorners(corners) {
   // Refuse crossed, concave or tiny shapes instead of blanking the grid (PP #360, #363)
+  // The handles are where the corners are seen; the homography targets where they are laid out.
   const H = geo.isGoodQuad(corners) && geo.homography(
-    [[0, 0], [matMM().w, 0], [matMM().w, matMM().h], [0, matMM().h]], corners);
+    [[0, 0], [matMM().w, 0], [matMM().w, matMM().h], [0, matMM().h]], corners.map((q) => visToLayout(q)));
   if (!H) { flashBad(); return false; }
   active().corners = corners;
   S.H = H; S.Hinv = geo.invert3(H);
+  applyLens(); syncLensInputs();
   $("mat").style.transform = geo.cssMatrix(H);
   corners.forEach((p, i) => { handles[i].style.left = p[0] + "px"; handles[i].style.top = p[1] + "px"; });
   drawGrid(); drawCheck(); placeWarning();
@@ -137,7 +211,7 @@ function placeWarning() {
   box.hidden = false;
   // centre of the mat, so it is on the table even if the projection spills over (PP #345)
   const { w, h } = matMM();
-  let [x, y] = geo.apply(S.H, w / 2, h / 2);
+  let [x, y] = matToScreen(w / 2, h / 2);
   x = Math.min(Math.max(x, 170), innerWidth - 170); y = Math.min(Math.max(y, 80), innerHeight - 80);
   box.style.left = x + "px"; box.style.top = y + "px";
   drawCheck();
@@ -351,11 +425,11 @@ function setMeasuring(on) {
 // Pointer on the stage in measure mode: grab an end within ~24 screen px, else draw a new line
 function measurePointer(e) {
   const st = $("stage");
-  const toPat = (ev) => matToPat(geo.apply(S.Hinv, ev.clientX, ev.clientY));
+  const toPat = (ev) => matToPat(screenToMat(ev.clientX, ev.clientY));
   const lines = curLines();
   let hit = null, best = 24;
   lines.forEach((l, i) => ["a", "b"].forEach((end) => {
-    const [sx, sy] = geo.apply(S.H, ...patToMat(l[end]));
+    const [sx, sy] = matToScreen(...patToMat(l[end]));
     const d = Math.hypot(sx - e.clientX, sy - e.clientY);
     if (d < best) { best = d; hit = { l, end, other: end === "a" ? "b" : "a" }; }
   }));
@@ -609,10 +683,10 @@ $("stage").addEventListener("pointerdown", (e) => {
   if (S.edit || !S.pdf) return;
   if (S.measuring) { measurePointer(e); return; }
   const st = $("stage"); st.setPointerCapture(e.pointerId); st.classList.add("dragging");
-  const [mx0, my0] = geo.apply(S.Hinv, e.clientX, e.clientY);
+  const [mx0, my0] = screenToMat(e.clientX, e.clientY);
   const x0 = S.pat.x, y0 = S.pat.y;
   const move = (ev) => {
-    const [mx, my] = geo.apply(S.Hinv, ev.clientX, ev.clientY);
+    const [mx, my] = screenToMat(ev.clientX, ev.clientY);
     S.pat.x = x0 + mx - mx0; S.pat.y = y0 + my - my0; updatePattern();
   };
   const up = () => { st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.classList.remove("dragging"); };
@@ -750,11 +824,12 @@ document.querySelectorAll(".fs").forEach((b) => (b.onclick = toggleFs));
 $("showPanel").onclick = () => (ctl && !ctl.closed ? ctl.focus() : $("panel").classList.remove("hidden"));
 $("hidePanel").onclick = () => $("panel").classList.add("hidden");
 addEventListener("resize", () => {
+  if (S.H && !S.edit) setCorners(active().corners);   // lens map and homography follow the window size
   placeWarning();
   // corners made while the window had no size (opened hidden) are replaced once it has one
   if (S.edit) setCorners(geo.isGoodQuad(S.edit.corners) ? S.edit.corners : defaultCorners(S.edit));
 });
-document.addEventListener("fullscreenchange", placeWarning);
+document.addEventListener("fullscreenchange", () => { placeWarning(); applyLens(); });
 
 $("file").onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
 function onDragEvent(e) {
@@ -767,6 +842,8 @@ $("popOut").onclick = openControlWindow;
 $("dock").onclick = () => { const w = ctl; dockPanel(w); if (w) w.close(); };
 $("stage").addEventListener("dblclick", () => { if (!S.edit && !S.measuring) toggleFs(); });   // full screen from the projector window itself
 bindMini();
+$("lensK").oninput = $("lensCy").oninput = readLens;
+$("lensReset").onclick = () => { $("lensK").value = 0; $("lensCy").value = 50; readLens(); };
 $("diag1").oninput = $("diag2").oninput = diagAdvice;
 $("presetSave").onclick = savePreset;
 $("presetName").onkeydown = (e) => { if (e.key === "Enter") savePreset(); };
@@ -850,5 +927,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { S, openPdf, usePreset, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { S, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();

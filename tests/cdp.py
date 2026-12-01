@@ -58,7 +58,17 @@ def run(url, steps):
         page = [t for t in tabs if t["type"] == "page"][0]
         ws = WS(page["webSocketDebuggerUrl"])
         ws.call("Page.enable"); ws.call("Page.navigate", url=url); time.sleep(2)
-        return [ev(ws, expr) for _, expr in steps]
+        out = []
+        for label, expr in steps:
+            if label.startswith("sleep:"):         # ("sleep:<seconds>", "") e.g. after a reload
+                time.sleep(float(label[6:])); out.append(None)
+            elif label.startswith("shot:"):         # ("shot:<path>", clip-json or "") saves a PNG
+                clip = json.loads(expr) if expr else None
+                r = ws.call("Page.captureScreenshot", format="png", **({"clip": dict(clip, scale=1)} if clip else {}))
+                open(label[5:], "wb").write(base64.b64decode(r["result"]["data"])); out.append(label[5:])
+            else:
+                out.append(ev(ws, expr))
+        return out
     finally:
         proc.kill()
 

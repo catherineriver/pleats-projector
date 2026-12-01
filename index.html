@@ -120,6 +120,14 @@
   </div>
 </div>
 
+<!-- lens correction filter for #stage (see applyLens) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="lens" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+    <feImage id="lensMap" result="map" x="0" y="0" width="1" height="1" preserveAspectRatio="none"/>
+    <feDisplacementMap id="lensDisp" in="SourceGraphic" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
 <div id="warn" hidden>
   <b>Screen size changed</b>
   <span id="warnText"></span> Sizes on the table may be wrong.
@@ -170,6 +178,16 @@
         <button id="resetCal" class="btn">Reset corners</button>
         <button class="btn fs">Full screen</button>
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>Lens (only if straight lines bend)</legend>
+      <div class="row"><span class="hint" style="margin:0;width:62px">Bend</span>
+        <input id="lensK" type="range" min="-8" max="8" step="0.1" aria-label="Lens correction">
+        <span id="lensKVal" class="hint" style="margin:0;width:34px"></span></div>
+      <div class="row"><span class="hint" style="margin:0;width:62px">Centre</span>
+        <input id="lensCy" type="range" min="-50" max="150" step="1" aria-label="Lens centre height">
+        <button class="btn small" id="lensReset">Off</button></div>
+      <p class="hint">Set the corners first. Then move “Bend” until the grid's middle lines follow the mat's lines; if only one side bends, move “Centre” toward it.</p>
     </fieldset>
     <fieldset>
       <legend>Check it's square</legend>

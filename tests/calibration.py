@@ -32,10 +32,22 @@ checks = [
         "const c = document.querySelector('#pattern canvas'), q = c.width / S.pat.w, g = c.getContext('2d');"
         "const d = g.getImageData(Math.round(199 * q), Math.round(9 * q), Math.round(2 * q), Math.round(2 * q)).data;"
         "let min = 255; for (let i = 0; i < d.length; i += 4) min = Math.min(min, d[i]); return min < 128;"), True),
+    ("lens: seen <-> laid out round trip", step(setv + "A.startCalibrating(); set('lensK', 6); set('lensCy', 20); "
+        "const q = [123, 456], r = A.visToLayout(A.layoutToVis(q)); return Math.hypot(r[0] - q[0], r[1] - q[1]) < 0.01;"), True),
+    ("lens: mat corners show on the handles", step("const m = S.edit.unit === 'in' ? 25.4 : 10, w = S.edit.matW * m, h = S.edit.matH * m;"
+        "return [[0, 0], [w, 0], [w, h], [0, h]].every((c, i) => { const v = A.matToScreen(...c), k = S.edit.corners[i]; return Math.hypot(v[0] - k[0], v[1] - k[1]) < 0.05; });"), True),
+    ("lens: clicking a handle lands on the mat corner", step("const p = A.screenToMat(...S.edit.corners[2]), m = S.edit.unit === 'in' ? 25.4 : 10;"
+        "return Math.hypot(p[0] - S.edit.matW * m, p[1] - S.edit.matH * m) < 0.05;"), True),
+    ("lens: filter on the stage", step("return document.getElementById('stage').style.filter;"), 'url("#lens")'),
+    ("lens: cancel restores no lens", step("$('cancelCal').click(); return [S.cal.lens ? S.cal.lens.k : 0, document.getElementById('stage').style.filter];"), [0, ""]),
+    ("lens: saved and back after reload", step(setv + "A.startCalibrating(); set('lensK', -3); A.saveCalibration(); setTimeout(() => location.reload(), 50); return true;"), True),
+    ("sleep:2", "", None),
+    ("  (after reload)", step(f"return [PP.app.S.cal.lens.k, document.getElementById('stage').style.filter];"), [-0.03, 'url("#lens")']),
 ]
 results = cdp.run((root / "index.html").as_uri(), [(n, e) for n, e, _ in checks])
 ok = True
 for (name, _, want), got in zip(checks, results):
+    if name.startswith("sleep:"): continue
     good = got == want
     ok &= good
     print(("PASS " if good else "FAIL ") + name + ("" if good else f": got {got!r}, want {want!r}"))
