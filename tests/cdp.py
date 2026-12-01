@@ -3,6 +3,9 @@
 import base64, json, os, socket, subprocess, sys, tempfile, time, urllib.request
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+# Extra Chrome flags. CHROME_FLAGS="--disable-gpu --disable-accelerated-2d-canvas" draws canvases
+# in software like the Linux CI runner does (anti-aliasing differs from a GPU).
+FLAGS = os.environ.get("CHROME_FLAGS", "").split()
 PORT = 9333
 
 class WS:
@@ -49,7 +52,7 @@ def ev(ws, expr):
 def run(url, steps):
     """Load url in headless Chrome, evaluate each (label, js) and return the values."""
     prof = tempfile.mkdtemp()
-    proc = subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={prof}",
+    proc = subprocess.Popen([CHROME, *FLAGS, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={prof}",
                              "--no-first-run", "--window-size=1280,800", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):

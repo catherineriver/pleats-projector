@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Headless Chrome over file://, Python standard library only (tests/cdp.py). The runner
+      # image ships Google Chrome; tests/file-protocol.html stays a manual double-click check.
+      - name: Headless Chrome tests
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: |
+          google-chrome --version
+          fail=0
+          for t in calibration measure control_window autocal; do
+            echo "::group::tests/$t.py"
+            python3 tests/$t.py || { fail=1; echo "::error::tests/$t.py failed"; }
+            echo "::endgroup::"
+          done
+          exit $fail
+
+  # On every push to main that passes the tests: upload the app to the Cloudflare Pages
+  # project "pleats-projector", check it, then (re)deploy deploy/router.js on the route
+  # plts.app/projector*. The rest of plts.app is its own Pages project and is never touched.
+  # Needs secret CLOUDFLARE_API_TOKEN (Pages: Edit, Workers Scripts: Edit, Workers Routes: Edit
+  # on plts.app) and secret CLOUDFLARE_ACCOUNT_ID.
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: deploy-production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the site (app files only, no tests or tools)
+        run: |
+          mkdir dist
+          cp -R index.html js vendor LICENSE dist/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: >
+          npx --yes wrangler@4 pages deploy dist
+          --project-name=pleats-projector --branch=main
+          --commit-hash=${{ github.sha }} --commit-dirty=true
+      - name: Check the new deployment serves this commit's app
+        run: |
+          sleep 10
+          curl -fsS https://pleats-projector.pages.dev/ | grep -q 'js/autocal.js'
+      - name: Route plts.app/projector to it
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: >
+          npx --yes wrangler@4 deploy deploy/router.js
+          --name=pleats-projector-router --compatibility-date=2026-11-01
+          --route='plts.app/projector*'
+      - name: Check plts.app/projector, and that the rest of plts.app is still there
+        run: |
+          sleep 10
+          curl -fsS https://plts.app/projector/ | grep -q 'js/autocal.js'
+          curl -fsS -o /dev/null https://plts.app/projector/js/autocal.js
+          curl -fsS https://plts.app/ | grep -qi '<title>Pleats'

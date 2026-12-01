@@ -101,7 +101,8 @@ checks = [
     ("calibrate tab says so", step("return $('calMsg').textContent.startsWith('Corners set from the photo');"), True),
     ("still adjustable, then Save", step("const n = S.edit.corners.map((p) => p.slice()); n[0][0] += 3; A.setCorners(n); A.saveCalibration(); "
         "return [!S.edit, Math.abs(S.cal.corners[0][0] - T.truth[0][0] - 3) < 2];"), [True, True]),
-    ("photo from across the table", step(f"A.startCalibrating(); await makePhoto({{ photoQuad: {other_side} }}); tap(T.photoMat); $('photoUse').click(); return [err() < 2, +err().toFixed(2)];"), None),
+    ("photo from across the table", step(f"A.startCalibrating(); await makePhoto({{ photoQuad: {other_side} }}); tap(T.photoMat); $('photoUse').click(); "
+        "return [err() < 2, `${err().toFixed(2)} px | ${innerWidth}×${innerHeight} | photo: ${$('photoMsg').textContent} | cal: ${$('calMsg').textContent}`];"), None),
     ("mirrored photo, taps in any order", step(f"await makePhoto({{ photoQuad: {mirrored} }}); tap([2, 0, 3, 1].map((i) => T.photoMat[i])); $('photoUse').click(); return [err() < 2, +err().toFixed(2)];"), None),
     ("white paper in the photo too", step(f"await makePhoto({{ photoQuad: {front}, paper: true }}); tap(T.photoMat); $('photoUse').click(); return [err() < 2, +err().toFixed(2)];"), None),
     ("camera on this page: found the dots", step(f"A.startCalibrating(); return (await makePhoto({{ photoQuad: {front}, camera: true }})).startsWith('Found the 6 dots');"), True),

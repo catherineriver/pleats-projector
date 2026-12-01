@@ -39,19 +39,24 @@ PP.autocal = (() => {
     for (let c = 0, k = 0; k < 256; k++) { c += hist[k]; if (c >= (w - 2) * (h - 2) / 2) { med = k; break; } }
     const t = med + 0.5 * (max - med);
     if (max - med < 40) return { blobs: [], t };       // nothing stands out: no dots in the photo
+    // Bright mask, then opened (eroded and grown back by 2 px): a bright printed grid line
+    // up to 4 px wide disappears, so a dot sitting on one isn't glued to it as one long blob.
+    let M = new Uint8Array(n);
+    for (let i = 0; i < n; i++) M[i] = L[i] >= t ? 1 : 0;
+    M = morph(morph(M, w, h, 2, false), w, h, 2, true);
     const seen = new Uint8Array(n), stack = new Int32Array(n), blobs = [];
     for (let s0 = 0; s0 < n; s0++) {
-      if (seen[s0] || L[s0] < t) continue;
+      if (seen[s0] || !M[s0]) continue;
       let top = 0, area = 0, sw = 0, sx = 0, sy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
       stack[top++] = s0; seen[s0] = 1;
       while (top) {
         const i = stack[--top], x = i % w, y = (i - x) / w, wt = L[i] - t + 1;
         area++; sw += wt; sx += wt * (x + 0.5); sy += wt * (y + 0.5);
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        if (x > 0 && !seen[i - 1] && L[i - 1] >= t) { seen[i - 1] = 1; stack[top++] = i - 1; }
-        if (x < w - 1 && !seen[i + 1] && L[i + 1] >= t) { seen[i + 1] = 1; stack[top++] = i + 1; }
-        if (y > 0 && !seen[i - w] && L[i - w] >= t) { seen[i - w] = 1; stack[top++] = i - w; }
-        if (y < h - 1 && !seen[i + w] && L[i + w] >= t) { seen[i + w] = 1; stack[top++] = i + w; }
+        if (x > 0 && !seen[i - 1] && M[i - 1]) { seen[i - 1] = 1; stack[top++] = i - 1; }
+        if (x < w - 1 && !seen[i + 1] && M[i + 1]) { seen[i + 1] = 1; stack[top++] = i + 1; }
+        if (y > 0 && !seen[i - w] && M[i - w]) { seen[i - w] = 1; stack[top++] = i - w; }
+        if (y < h - 1 && !seen[i + w] && M[i + w]) { seen[i + w] = 1; stack[top++] = i + w; }
       }
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
       if (area >= minArea && Math.max(bw, bh) <= 3 * Math.min(bw, bh) && area >= 0.4 * bw * bh)
@@ -64,6 +69,26 @@ PP.autocal = (() => {
     const dots = blobs.filter((b) => b.area <= 0.004 * n);
     const keep = dots.filter((b) => b.area >= 0.05 * (dots[0] ? dots[0].area : 0));
     return { blobs: keep, t };
+  }
+
+  // Square min (erode) or max (grow) filter of radius r on a 0/1 mask, done as two 1-D passes.
+  function morph(M, w, h, r, grow) {
+    const pass = (src, horiz) => {
+      const out = new Uint8Array(w * h), len = horiz ? w : h, lines = horiz ? h : w;
+      for (let a = 0; a < lines; a++) {
+        const at = (b) => (horiz ? a * w + b : b * w + a);
+        let cnt = 0;                         // ones in the window [b - r, b + r], clipped to the image
+        for (let b = 0; b <= Math.min(r, len - 1); b++) cnt += src[at(b)];
+        for (let b = 0; b < len; b++) {
+          const lo = Math.max(0, b - r), hi = Math.min(len - 1, b + r);
+          out[at(b)] = grow ? (cnt > 0 ? 1 : 0) : (cnt === hi - lo + 1 ? 1 : 0);
+          if (b - r >= 0) cnt -= src[at(b - r)];
+          if (b + r + 1 < len) cnt += src[at(b + r + 1)];
+        }
+      }
+      return out;
+    };
+    return pass(pass(M, true), false);
   }
 
   const convex = (q) => geo.isGoodQuad(q, 1) || geo.isGoodQuad([q[0], q[3], q[2], q[1]], 1);
