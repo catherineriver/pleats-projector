@@ -67,13 +67,17 @@
   #check.off { stroke: var(--bad); fill: var(--bad); }
   body.blank #stage, body.blank .handle, body.blank #warn { visibility: hidden; }
 
-  .handle { position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%;
-    border: 2px solid var(--handle); background: rgba(255,59,107,.12); cursor: move; touch-action: none; z-index: 5; }
-  .handle::before, .handle::after { content: ""; position: absolute; background: var(--handle); }
-  .handle::before { left: 50%; top: -10px; bottom: -10px; width: 1px; }
-  .handle::after { top: 50%; left: -10px; right: -10px; height: 1px; }
-  .handle.sel { background: var(--handle); }
-  .handle span { position: absolute; left: 26px; top: -18px; font-size: 12px; color: var(--handle); white-space: nowrap; pointer-events: none; }
+  /* A crosshair with an empty middle: nothing is projected onto the corner itself, so the edge
+     of the mat or the paper stays visible right where the corner has to go. The box is only the
+     finger's target and draws nothing. */
+  .handle { position: fixed; width: 44px; height: 44px; margin: -22px 0 0 -22px; cursor: move; touch-action: none; z-index: 5;
+    --gap: 7px; --t: 1.5px; }
+  .handle::before, .handle::after { content: ""; position: absolute; pointer-events: none;
+    --line: linear-gradient(var(--dir), var(--handle) 0 calc(50% - var(--gap)), transparent 0 calc(50% + var(--gap)), var(--handle) 0); }
+  .handle::before { --dir: to bottom; left: calc(50% - var(--t) / 2); width: var(--t); top: 0; bottom: 0; background: var(--line); }
+  .handle::after { --dir: to right; top: calc(50% - var(--t) / 2); height: var(--t); left: 0; right: 0; background: var(--line); }
+  .handle.sel { --t: 3px; --gap: 5px; }
+  .handle span { position: absolute; left: 30px; top: -12px; font-size: 12px; color: var(--handle); white-space: nowrap; pointer-events: none; }
   body:not(.calibrating) .handle { display: none; }
   body.remote #showPanel { opacity: .12; }
   .ctl-only { display: none; }
@@ -312,8 +316,8 @@
         </div>
         <p class="hint">Measure between two printed grid lines you can see, not the mat edge.</p>
         <div class="row" style="margin-top:6px">
-          <button id="a4Wide" class="btn" title="An A4 sheet lying wide: 29.7 × 21 cm">A4 sheet ↔</button>
-          <button id="a4Tall" class="btn" title="An A4 sheet standing tall: 21 × 29.7 cm">A4 sheet ↕</button>
+          <button id="a4Wide" class="btn" title="An A4 sheet lying wide: 29.7 × 21 cm">A4 sheet ↔&#xFE0E;</button>
+          <button id="a4Tall" class="btn" title="An A4 sheet standing tall: 21 × 29.7 cm">A4 sheet ↕&#xFE0E;</button>
         </div>
         <p class="hint">No mat? Lay an A4 sheet in the middle of the table and drag the 4 corners onto its corners.</p>
       </fieldset>
