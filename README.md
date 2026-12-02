@@ -1,6 +1,6 @@
-# Pleats Pattern Projector
+# Pleats Projector
 
-Project PDF sewing patterns onto your cutting table at true 1:1 scale, then cut straight from the light. No printing, no taping pages together.
+A free sewing pattern projector app. Project PDF sewing patterns onto your cutting table at true 1:1 scale, then cut straight from the light. No printing, no taping pages together.
 
 - **Runs offline.** One HTML file plus a bundled copy of [pdf.js](https://mozilla.github.io/pdf.js/). No account, no internet, no install.
 - **Private.** Your pattern is read in the browser and never uploaded anywhere.
