@@ -53,9 +53,8 @@ window.makePhoto = async (opts) => {
     navigator.mediaDevices.getUserMedia = async () => stream;
     $('camBtn').click();
     for (let i = 0; i < 50 && !$('camVideo').videoWidth; i++) await new Promise((r) => setTimeout(r, 100));
-    const aiming = [!$('dots').hidden, !$('cam').hidden];
-    $('camShoot').click();
-    during = [...aiming, !$('dots').hidden, $('cam').hidden];     // dots on, preview gone for the shot
+    // no shutter: the dots stay up, the preview is never shown, the photo is taken once the dots are seen
+    during = [!$('dots').hidden, !$('cam').hidden, $('camVideo').getBoundingClientRect().width <= 2, /of 6 dots seen/.test($('camMsg').textContent)];
     for (let i = 0; i < 50 && $('photoView').hidden; i++) await new Promise((r) => setTimeout(r, 100));
     clearInterval(tick);
     window.T = { truth, during, live: tr.readyState, photoMat: opts.photoQuad.map(([x, y]) => [x * A.PH.img.width / c.width, y * A.PH.img.height / c.height]) };
@@ -106,7 +105,7 @@ checks = [
     ("mirrored photo, taps in any order", step(f"await makePhoto({{ photoQuad: {mirrored} }}); tap([2, 0, 3, 1].map((i) => T.photoMat[i])); $('photoUse').click(); return [err() < 2, +err().toFixed(2)];"), None),
     ("white paper in the photo too", step(f"await makePhoto({{ photoQuad: {front}, paper: true }}); tap(T.photoMat); $('photoUse').click(); return [err() < 2, +err().toFixed(2)];"), None),
     ("camera on this page: found the dots", step(f"A.startCalibrating(); return (await makePhoto({{ photoQuad: {front}, camera: true }})).startsWith('Found the 6 dots');"), True),
-    ("  dots stay on, preview hidden for the shot; camera stopped", step("return [...T.during, T.live];"), [True, True, True, True, "ended"]),
+    ("  dots stay on, no preview, count shown; camera stopped", step("return [...T.during, T.live];"), [True, True, True, True, "ended"]),
     ("  corners within 2 px", step("tap(T.photoMat); $('photoUse').click(); return [err() < 2, +err().toFixed(2)];"), None),
     ("camera refused: says so, no dots left up", step("navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; "
         f"$('camBtn').click(); {wait(100)} return [$('calMsg').textContent.startsWith(\"The camera didn't start\"), $('dots').hidden];"), [True, True]),
