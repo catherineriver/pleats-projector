@@ -1039,6 +1039,14 @@ $("unit").onchange = () => {    // same physical size when switching units
   $("matW").value = +(S.edit.matW * f).toFixed(2); $("matH").value = +(S.edit.matH * f).toFixed(2); readMat();
 };
 $("resetCal").onclick = () => setCorners(defaultCorners(S.edit));
+// An A4 sheet as the mat: any table has one, and its size is exact to the millimetre.
+// The corners start as a rectangle of the sheet's shape, ready to drag onto the paper.
+const useA4 = (wide) => {
+  $("unit").value = "cm"; $("matW").value = wide ? 29.7 : 21; $("matH").value = wide ? 21 : 29.7;
+  Object.assign(S.edit, { unit: "cm", matW: +$("matW").value, matH: +$("matH").value });
+  setCorners(defaultCorners(S.edit));
+};
+$("a4Wide").onclick = () => useA4(true); $("a4Tall").onclick = () => useA4(false);
 $("saveCal").onclick = $("tabProj").onclick = () => S.edit && saveCalibration();
 $("cancelCal").onclick = cancelCalibration;
 $("tabCal").onclick = () => !S.edit && startCalibrating();

@@ -44,7 +44,7 @@ jobs:
       - name: Collect the site (app files only, no tests or tools)
         run: |
           mkdir dist
-          cp -R index.html js vendor LICENSE dist/
+          cp -R index.html manifest.webmanifest icons js vendor LICENSE dist/
       - uses: actions/setup-node@v4
         with:
           node-version: 22
