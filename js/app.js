@@ -607,6 +607,7 @@ function setMeasuring(on) {
   S.measuring = on;
   body.classList.toggle("measuring", on);
   const b = $("measureBtn"); if (b) b.classList.toggle("primary", on);
+  if (on) showFly("measure");     // the line list and its inputs live there
 }
 // Pointer on the stage in measure mode: grab an end within ~24 screen px, else draw a new line
 function measurePointer(e) {
@@ -794,7 +795,14 @@ async function doRender() {
   else if (first) resetPosition(); else updatePattern();
   status(`Page size ${(r.wMM / 10).toFixed(1)} × ${(r.hMM / 10).toFixed(1)} cm`);
 }
-function status(t) { $("status").textContent = t; }
+// a message shows for a few seconds even when no flyout is open
+let peekT = 0;
+function status(t) {
+  $("status").textContent = t;
+  const p = $("panel"); clearTimeout(peekT);
+  p.classList.toggle("peek", !!t);
+  if (t) peekT = setTimeout(() => p.classList.remove("peek"), 5000);
+}
 
 /* ================= joining home-print pages ================= */
 // "1-4, 6, 0, 8": ranges, single pages, 0 or x for an empty tile
@@ -1011,6 +1019,38 @@ $("warnFs").onclick = toggleFs;
 document.querySelectorAll(".fs").forEach((b) => (b.onclick = toggleFs));
 $("showPanel").onclick = () => (ctl && !ctl.closed ? ctl.focus() : $("panel").classList.remove("hidden"));
 $("hidePanel").onclick = () => $("panel").classList.add("hidden");
+
+/* ================= icon rail and flyouts ================= */
+// One flyout open at a time, remembered per mode. Listeners sit on #panel itself so they
+// move with it into the control window; page classes (calibrating, has-pdf) decide what fits.
+const flyFor = { cal: "mat", proj: "open" };
+const flyMode = () => (body.classList.contains("calibrating") ? "cal" : "proj");
+function flyFits(name) {
+  const sec = name && $("panel").querySelector(`.fly[data-fly="${name}"]`);
+  if (!sec) return false;
+  const c = body.classList, m = flyMode();
+  if (sec.classList.contains("page-only") && !c.contains("has-pdf")) return false;
+  if (sec.closest(".cal-only") && m !== "cal") return false;
+  if (sec.closest(".project-only") && m !== "proj") return false;
+  return true;
+}
+function renderFly() {
+  const p = $("panel"), m = flyMode();
+  if (!flyFits(flyFor[m])) flyFor[m] = null;
+  const name = flyFor[m];
+  p.classList.toggle("open", !!name);
+  p.querySelectorAll(".fly").forEach((sec) => sec.classList.toggle("on", sec.dataset.fly === name));
+  p.querySelectorAll(".rail [data-fly]").forEach((b) => b.setAttribute("aria-expanded", b.dataset.fly === name));
+  if (name === "overview") drawMini();
+}
+function showFly(name) { flyFor[flyMode()] = name; renderFly(); }
+$("panel").addEventListener("click", (e) => {
+  const b = e.target.closest(".rail [data-fly], [data-fly-close]");
+  if (!b) return;
+  showFly(b.hasAttribute("data-fly-close") || flyFor[flyMode()] === b.dataset.fly ? null : b.dataset.fly);
+});
+new MutationObserver(renderFly).observe(body, { attributes: true, attributeFilter: ["class"] });
+renderFly();
 addEventListener("resize", () => {
   if (PH.img) drawPhoto();
   if (S.H && !S.edit) setCorners(active().corners);   // lens map and homography follow the window size

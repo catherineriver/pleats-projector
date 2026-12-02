@@ -83,21 +83,46 @@
   #warn .row { justify-content: center; margin-top: 10px; }
 
   /* ---------- control panel, styled like the Pleats app ---------- */
+  /* Photoshop-style: a rail of icons; each opens one flyout beside it. The open flyout is
+     a class on #panel, so it moves into the control window with the panel. */
   #panel { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
-    width: 312px; max-height: calc(100% - 24px); overflow: auto;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; z-index: 10; }
+    display: flex; align-items: flex-start; gap: 6px; max-height: calc(100% - 24px); z-index: 10; }
   #panel.hidden { display: none; }
-  html.ctl #panel { background: transparent; }
-  .head { display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 14px; }
-  .head .btn { white-space: nowrap; }
-  #panel h1 { font: 700 20px/1.15 var(--head); margin: 0 0 3px; letter-spacing: -0.02em; }
-  #panel h1 .brand { color: var(--accent); }
-  #panel .sub { color: var(--muted); font-size: 12px; margin: 0; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-  .tabs button { flex: 1; padding: 6px 0; border: 1px solid var(--line); background: transparent; border-radius: 3px; cursor: pointer;
-    font: 600 11px/1.4 var(--sans); letter-spacing: .06em; text-transform: uppercase; }
-  .tabs button:hover { border-color: var(--text); }
-  .tabs button.on { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+  .rail, .flyouts { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .rail { width: 62px; padding: 6px 5px; display: flex; flex-direction: column; gap: 2px;
+    max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: none; flex: none; }
+  .rail-group { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--line); }
+  .rail-mode { display: flex; flex-direction: column; gap: 2px; }
+  .rail-end { margin-top: auto; }
+  .rb { display: block; width: 100%; padding: 6px 0 5px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+    color: var(--muted); cursor: pointer; text-align: center; }
+  .rb svg { display: block; width: 22px; height: 22px; margin: 0 auto 2px; fill: none; stroke: currentColor;
+    stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .rb span { display: block; font: 600 9.5px/1.15 var(--sans); letter-spacing: .02em; }
+  .rb.ctl-only { display: none; }   /* .rb sets display after the generic .ctl-only rule */
+  .rb:hover { color: var(--text); background: var(--panel-2); }
+  .rb.on, .rb[aria-expanded="true"] { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+  .rail-mode .rb.on { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+  .rb.primary { color: var(--on-btn); background: var(--btn); }
+  .rb.primary:hover { background: var(--btn-deep); color: var(--on-btn); }
+  .flyouts { display: none; position: relative; width: 320px; padding: 16px; max-height: calc(100vh - 24px); overflow: auto; }
+  #panel.open .flyouts, #panel.peek .flyouts,
+  body.calibrating #panel:has(#calMsg:not(:empty)) .flyouts,
+  body:not(.calibrating) #panel:has(#panelWarn:not([hidden])) .flyouts { display: block; }
+  .fly:not(.on) { display: none !important; }
+  .fly-close { position: absolute; top: 10px; right: 10px; z-index: 1; }
+  #panel:not(.open) .fly-close { display: none; }
+  .fly > :first-child legend, .fly > :first-child + fieldset legend { padding-right: 30px; }
+  .msgs > :not(:empty):not([hidden]) { margin-bottom: 12px; padding-right: 30px; }   /* clear of the ✕ */
+  #calMsg:empty, #status:empty { display: none; }
+  .fly h1 { font: 700 20px/1.15 var(--head); margin: 0 30px 3px 0; letter-spacing: -0.02em; }
+  .fly .sub { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+  /* control window: rail on the left, the flyout fills the rest */
+  html.ctl #panel { max-width: 460px; margin: 0 auto; max-height: none; padding: 8px; }
+  html.ctl .rail { position: sticky; top: 8px; }
+  html.ctl .flyouts { flex: 1; width: auto; max-height: none; }
+  html.ctl #panel.photo-mode { max-width: none; }
+  .hint { max-width: 28em; }  /* about 60 characters a line at 12px; ch would track "0", not the average letter */
   fieldset { border: 0; padding: 0; margin: 0 0 18px; }
   legend { font: 600 15px/1.3 var(--head); letter-spacing: -0.01em; color: var(--text); margin-bottom: 8px; padding: 0; }
   .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
@@ -117,12 +142,12 @@
   #support { margin-top: 10px; }
   #support a { color: var(--accent); text-decoration: none; white-space: nowrap; }
   #support a:hover { text-decoration: underline; }
-  #calMsg { color: var(--bad); font-size: 12px; min-height: 1em; margin: 6px 0 0; }
+  #calMsg { color: var(--bad); font-size: 12px; margin: 0; }
   #drop { display: block; border: 1px dashed var(--line); border-radius: 6px; padding: 16px; text-align: center; cursor: pointer; color: var(--muted); background: var(--field); }
   #drop:hover, #drop.over { border-color: var(--accent); color: var(--accent); }
   #file { display: none; }
   #layers label { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
-  #status { font-size: 12px; color: var(--accent); min-height: 1em; margin: 6px 0 0; }
+  #status { font-size: 12px; color: var(--accent); margin: 0; }
   #colorRow button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
   #colorRow button.on { border-color: var(--text); }
   input[type=range], input[type=checkbox] { accent-color: var(--btn); }
@@ -155,6 +180,7 @@
   body.dots-on:not(.remote) #panel, body.dots-on .handle, body.dots-on #warn, body.dots-on #showPanel { visibility: hidden; }
   #panel.photo-mode { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); width: auto; max-height: none; z-index: 20; }
   #panel.photo-mode > :not(#photoView) { display: none; }
+  #panel.photo-mode { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
   #photoView { display: flex; flex-direction: column; gap: 8px; }
   #photoCanvas { height: calc(100vh - 140px); min-height: 240px; width: 100%; background: #000; border-radius: 8px; touch-action: none; cursor: crosshair; }
   #photoMsg { font-size: 13px; margin: 0; }
@@ -201,195 +227,228 @@
 <button id="showPanel" class="btn" title="Show controls (H)">☰<span id="warnDot" class="dot" hidden></span></button>
 
 <aside id="panel">
-  <div class="head">
-    <div>
-      <h1>Pleats Projector</h1>
-      <p class="sub">Sewing patterns at 1:1 · works offline · nothing is uploaded</p>
+  <nav class="rail" aria-label="Tools">
+    <div class="rail-mode">
+      <button class="rb" id="tabCal" title="Step 1: calibrate the table" aria-label="Calibrate"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Calibrate</span></button>
+      <button class="rb" id="tabProj" title="Step 2: project a pattern" aria-label="Project"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="8" width="19" height="9" rx="2"/><circle cx="15.5" cy="12.5" r="2.5"/><path d="M6 12.5h4M7 17v2.5M17 17v2.5"/></svg><span>Project</span></button>
     </div>
-    <div class="row" style="margin:0;flex-wrap:nowrap">
-      <button class="btn small main-only" id="popOut" title="Move the controls to their own window, e.g. on the laptop screen">⧉ Own window</button>
-      <button class="btn small ctl-only" id="dock" title="Put the controls back on the projection">Dock</button>
-      <button class="btn small" id="hidePanel" title="Hide (H)">✕</button>
+    <div class="rail-group cal-only">
+      <button class="rb" data-fly="mat" aria-expanded="false" aria-label="Mat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9.5h16M4 14.5h16M9.5 4v16M14.5 4v16"/></svg><span>Mat</span></button>
+      <button class="rb" data-fly="photo" aria-expanded="false" aria-label="Photo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8.5 7l1.5-2.5h4L15.5 7"/><circle cx="12" cy="13.5" r="3.5"/></svg><span>Photo</span></button>
+      <button class="rb" data-fly="corners" aria-expanded="false" aria-label="Corners"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z" stroke-dasharray="2 2.5"/><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><circle cx="6" cy="18" r="2.2"/></svg><span>Corners</span></button>
+      <button class="rb" data-fly="lens" aria-expanded="false" aria-label="Lens"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 4.5c-2 4.5-2 10.5 0 15M15.5 4.5c2 4.5 2 10.5 0 15"/></svg><span>Lens</span></button>
+      <button class="rb" data-fly="square" aria-expanded="false" aria-label="Square"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 4l16 16M20 4L4 20" stroke-dasharray="2.5 2"/></svg><span>Square</span></button>
+      <button class="rb" data-fly="setups" aria-expanded="false" aria-label="Setups"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10v17l-5-4-5 4z"/></svg><span>Setups</span></button>
     </div>
-  </div>
-
-  <div class="tabs">
-    <button id="tabCal">1 · Calibrate</button>
-    <button id="tabProj">2 · Project</button>
-  </div>
-
-  <!-- ---------- calibrate ---------- -->
-  <div class="cal-only">
-    <fieldset>
-      <legend>Grid area of your cutting mat</legend>
-      <div class="row">
-        <input id="matW" type="number" min="1" step="0.5" aria-label="Width"> ×
-        <input id="matH" type="number" min="1" step="0.5" aria-label="Height">
-        <select id="unit" aria-label="Unit"><option value="cm">cm</option><option value="in">in</option></select>
-      </div>
-      <p class="hint">Measure between two printed grid lines you can see, not the mat edge.</p>
-    </fieldset>
-    <fieldset>
-      <legend>From a photo (optional)</legend>
-      <p class="hint" style="margin-top:0">Room light on, lens off. The projector shows 6 white dots; photograph the whole mat with every dot on the table, from any side, then tap the 4 corners of the grid area. On a phone wired to the projector use “Take photo here”. With a second camera: “Show dots”, take the photo, then “Choose photo”.</p>
-      <div class="row" style="margin-top:6px">
-        <button id="camBtn" class="btn primary" title="One phone: the dots stay on while this page takes the photo">Take photo here</button>
-        <button id="dotsBtn" class="btn">Show dots</button>
-        <label class="btn" id="photoPick">Choose photo<input id="photoFile" type="file" accept="image/*" hidden></label>
-      </div>
-      <p class="hint">The photo stays on this computer.</p>
-    </fieldset>
-    <fieldset>
-      <legend>Match the corners</legend>
-      <p class="hint" style="margin-top:0">Go full screen first. Drag the 4 red targets onto the corners of that area on the mat.
-        <kbd>Tab</kbd> picks a corner, arrows move it 1 px (<kbd>Shift</kbd> 10 px).</p>
-      <p id="calMsg"></p>
-      <div class="row" style="margin-top:6px">
-        <button id="resetCal" class="btn">Reset corners</button>
-        <button class="btn fs">Full screen</button>
-      </div>
-    </fieldset>
-    <fieldset>
-      <legend>Lens (only if straight lines bend)</legend>
-      <div class="row"><span class="hint" style="margin:0;width:62px">Bend</span>
-        <input id="lensK" type="range" min="-8" max="8" step="0.1" aria-label="Lens correction">
-        <span id="lensKVal" class="hint" style="margin:0;width:34px"></span></div>
-      <div class="row"><span class="hint" style="margin:0;width:62px">Centre</span>
-        <input id="lensCy" type="range" min="-50" max="150" step="1" aria-label="Lens centre height">
-        <button class="btn small" id="lensReset">Off</button></div>
-      <p class="hint">Set the corners first. Then move “Bend” until the grid's middle lines follow the mat's lines; if only one side bends, move “Centre” toward it.</p>
-    </fieldset>
-    <fieldset>
-      <legend>Check it's square</legend>
-      <p class="hint" style="margin-top:0">Measure both dashed diagonals on the table. Each should be <b id="diagExpect"></b>.</p>
-      <div class="row">
-        <input id="diag1" type="number" min="0" step="0.1" aria-label="Diagonal top-left to bottom-right" title="top-left ↔ bottom-right"> <span id="diagUnit1"></span>
-        <input id="diag2" type="number" min="0" step="0.1" aria-label="Diagonal top-right to bottom-left" title="top-right ↔ bottom-left"> <span id="diagUnit2"></span>
-      </div>
-      <p class="hint" id="diagMsg"></p>
-    </fieldset>
-    <fieldset>
-      <legend>Saved setups</legend>
-      <div class="row"><select id="presetSel" aria-label="Saved setup" style="flex:1"></select>
-        <button class="btn small" id="presetUse">Use</button><button class="btn small" id="presetDel" title="Delete setup">✕</button></div>
-      <div class="row"><input id="presetName" class="text" placeholder="Name, e.g. Dining table" aria-label="Setup name">
-        <button class="btn small" id="presetSave">Save as</button></div>
-      <p class="hint">One per table or projector position. “Use” loads it here; check it, then Save.</p>
-    </fieldset>
-    <div class="row">
-      <button id="saveCal" class="btn primary" style="flex:1">Save calibration</button>
-      <button id="cancelCal" class="btn">Cancel</button>
+    <div class="rail-group project-only">
+      <button class="rb" data-fly="open" aria-expanded="false" aria-label="Open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3"/></svg><span>Open</span></button>
+      <button class="rb page-only" data-fly="pages" aria-expanded="false" aria-label="Pages"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg><span>Pages</span></button>
+      <button class="rb page-only" data-fly="layers" aria-expanded="false" aria-label="Layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/></svg><span>Layers</span></button>
+      <button class="rb page-only" data-fly="position" aria-expanded="false" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><span>Move</span></button>
+      <button class="rb page-only" data-fly="measure" aria-expanded="false" aria-label="Measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5L16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>Measure</span></button>
+      <button class="rb page-only" data-fly="overview" aria-expanded="false" aria-label="Map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2.5 6 2.5 6-2.5v14.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 3.5v14.5M15 6v14.5"/></svg><span>Map</span></button>
+      <button class="rb" data-fly="lines" aria-expanded="false" aria-label="Lines"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 17.5h16" stroke-width="3.2"/></svg><span>Lines</span></button>
+      <button class="rb" data-fly="helpers" aria-expanded="false" aria-label="Helpers"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/><path d="M9 12.5l2 2 4-4.5M2.5 5h1.5M2.5 19h1.5M20 5h1.5M20 19h1.5"/></svg><span>Helpers</span></button>
     </div>
-  </div>
-
-  <!-- ---------- project ---------- -->
-  <div class="project-only">
-    <div class="warnbox" id="panelWarn" hidden>
-      <span id="panelWarnText"></span>
-      <div class="row" style="margin:6px 0 0"><button class="btn small" id="panelRecal">Recalibrate</button></div>
+    <div class="rail-group">
+      <button class="rb fs" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Full</span></button>
+      <button class="rb project-only" id="blank" title="Blank the projection (B)" aria-label="Blank"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A9 9 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-3 3.4M6.1 7.9A15 15 0 0 0 3 12s4 6 9 6a9 9 0 0 0 3.5-.7"/></svg><span>Blank</span></button>
+      <button class="rb cal-only primary" id="saveCal" title="Save calibration" aria-label="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Save</span></button>
+      <button class="rb cal-only" id="cancelCal" title="Cancel calibration" aria-label="Cancel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span>Cancel</span></button>
     </div>
-
-    <fieldset>
-      <label id="drop">Drop a PDF pattern here<br>or click to choose<input id="file" type="file" accept="application/pdf,.pdf"></label>
+    <div class="rail-group rail-end">
+      <button class="rb" data-fly="info" aria-expanded="false" aria-label="About"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/></svg><span>About</span></button>
+      <button class="rb main-only" id="popOut" title="Move the controls to their own window, e.g. on the laptop screen" aria-label="Window"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span>Window</span></button>
+      <button class="rb ctl-only" id="dock" title="Put the controls back on the projection" aria-label="Dock"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 12h5M15.5 9.5L13 12l2.5 2.5"/></svg><span>Dock</span></button>
+      <button class="rb" id="hidePanel" title="Hide the panel (H)" aria-label="Hide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg><span>Hide</span></button>
+    </div>
+  </nav>
+  <div class="flyouts">
+    <button class="btn small fly-close" data-fly-close aria-label="Close panel" title="Close">✕</button>
+    <div class="msgs">
+      <div class="warnbox" id="panelWarn" hidden>
+        <span id="panelWarnText"></span>
+        <div class="row" style="margin:6px 0 0"><button class="btn small" id="panelRecal">Recalibrate</button></div>
+      </div>
+      <p id="calMsg" class="cal-only"></p>
       <p id="status"></p>
-    </fieldset>
-
-    <fieldset id="recent"></fieldset>
-
-    <fieldset class="page-only">
-      <legend>Page</legend>
-      <div class="row"><select id="page"></select></div>
-    </fieldset>
-
-    <fieldset class="page-only stitch-only">
-      <legend>Join pages</legend>
-      <div class="row"><label class="hint" style="margin:0;width:62px" for="stPages">Pages</label>
-        <input id="stPages" class="text" spellcheck="false" placeholder="1-12"></div>
-      <div class="row"><label class="hint" style="margin:0;width:62px" for="stCols">Columns</label>
-        <input id="stCols" type="number" min="1" max="40" step="1"></div>
-      <div class="row"><span class="hint" style="margin:0;width:62px">Trim, mm</span>
-        <input id="trim_t" type="number" min="0" step="0.5" aria-label="Trim top" title="top">
-        <label class="hint" style="margin:0"><input type="checkbox" id="trimSame" checked> same on all sides</label></div>
-      <div class="row trim-sides"><span style="width:62px"></span>
-        <input id="trim_r" type="number" min="0" step="0.5" aria-label="Trim right" title="right">
-        <input id="trim_b" type="number" min="0" step="0.5" aria-label="Trim bottom" title="bottom">
-        <input id="trim_l" type="number" min="0" step="0.5" aria-label="Trim left" title="left"></div>
-      <div class="row"><label class="hint" style="margin:0;width:62px" for="stOverlap">Overlap, mm</label>
-        <input id="stOverlap" type="number" min="0" step="0.5"></div>
-      <p class="hint">Raise the trim until lines meet across the joins. If the pattern says to overlap pages, trim the outer margin and set the overlap instead. Use 0 or x in Pages for an empty spot, e.g. <code>1-3, x, 4-6</code>.</p>
-    </fieldset>
-
-    <fieldset class="page-only" id="layersBox">
-      <legend>Layers / sizes <button class="btn small" id="allOn">all</button> <button class="btn small" id="allOff">none</button></legend>
-      <div id="layers"></div>
-    </fieldset>
-
-    <fieldset class="page-only">
-      <legend>Position</legend>
-      <div class="row">
-        <button class="btn" id="rotL" title="Rotate left (Q)">⟲ 90°</button>
-        <button class="btn" id="rotR" title="Rotate right (E)">⟳ 90°</button>
-        <button class="btn" id="flipH" title="Mirror (F)">⇋ Mirror</button>
-      </div>
-      <div class="row"><button class="btn" id="center">Reset position</button></div>
-      <div class="row"><span class="hint" style="margin:0">Scale</span>
-        <input id="scale" type="number" min="10" max="400" step="0.1" aria-label="Scale in percent"> %
-        <button class="btn small" id="scale100">100%</button></div>
-      <p class="hint" id="scaleWarn" hidden style="color:var(--accent)">Pattern is not at 100%. The check square shows the calibration, not this scale.</p>
-      <p class="hint">Drag on the table or use the arrow keys: 1 mm (1/16″), <kbd>Shift</kbd> 10 mm (1/2″).</p>
-    </fieldset>
-
-    <fieldset class="page-only">
-      <legend>Measure</legend>
-      <div class="row"><button class="btn" id="measureBtn" title="Measure (M)">📏 Measure</button>
-        <button class="btn small" id="clearLines">Clear</button></div>
-      <p class="hint">Drag on the table to draw a line; drag an end to adjust. <kbd>Shift</kbd> 15° steps, <kbd>Esc</kbd> done. Type a length to set the line, or “Is really…” to fix the pattern's scale.</p>
-      <div id="lines"></div>
-    </fieldset>
-
-    <fieldset class="page-only">
-      <legend>Overview <span class="hint">· drag to move · red = mat</span></legend>
-      <canvas id="mini"></canvas>
-    </fieldset>
-
-    <fieldset>
-      <legend>Lines</legend>
-      <div class="row">
-        <select id="mode" aria-label="Colours">
-          <option value="dark">Original colours on black</option>
-          <option value="one">One colour on black</option>
-          <option value="light">Original on white</option>
-        </select>
-      </div>
-      <div class="row" id="colorRow" hidden>
-        <button data-c="#ffe66d" style="background:#ffe66d" aria-label="Yellow"></button>
-        <button data-c="#7dff8a" style="background:#7dff8a" aria-label="Green"></button>
-        <button data-c="#5fd8ff" style="background:#5fd8ff" aria-label="Cyan"></button>
-        <button data-c="#ff7ad9" style="background:#ff7ad9" aria-label="Pink"></button>
-        <button data-c="#ffffff" style="background:#ffffff" aria-label="White"></button>
-      </div>
-      <div class="row">
-        <span class="hint" style="margin:0">Thicker</span>
-        <input id="weight" type="range" min="0" max="6" step="1" aria-label="Line thickness">
-        <span id="weightVal" class="hint" style="margin:0;width:54px"></span>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Helpers</legend>
-      <label class="row"><input type="checkbox" id="showGrid"> Show mat grid</label>
-      <label class="row"><input type="checkbox" id="showCheck"> Show 10 cm check square</label>
-      <p class="hint">Hold a ruler against the check square. It turns red if the screen changed since calibrating.</p>
-    </fieldset>
-    <div class="row">
-      <button class="btn fs" style="flex:1">Full screen</button>
-      <button class="btn" id="blank" title="Blank the projection (B)">Blank</button>
     </div>
-  </div>
-
+    <div class="cal-only">
+    <section class="fly" data-fly="mat">
+      <fieldset>
+        <legend>Grid area of your cutting mat</legend>
+        <div class="row">
+          <input id="matW" type="number" min="1" step="0.5" aria-label="Width"> ×
+          <input id="matH" type="number" min="1" step="0.5" aria-label="Height">
+          <select id="unit" aria-label="Unit"><option value="cm">cm</option><option value="in">in</option></select>
+        </div>
+        <p class="hint">Measure between two printed grid lines you can see, not the mat edge.</p>
+      </fieldset>
+    </section>
+    <section class="fly" data-fly="photo">
+      <fieldset>
+        <legend>From a photo (optional)</legend>
+        <p class="hint" style="margin-top:0">Room light on, lens off. The projector shows 6 white dots; photograph the whole mat with every dot on the table, from any side, then tap the 4 corners of the grid area. On a phone wired to the projector use “Take photo here”. With a second camera: “Show dots”, take the photo, then “Choose photo”.</p>
+        <div class="row" style="margin-top:6px">
+          <button id="camBtn" class="btn primary" title="One phone: the dots stay on while this page takes the photo">Take photo here</button>
+          <button id="dotsBtn" class="btn">Show dots</button>
+          <label class="btn" id="photoPick">Choose photo<input id="photoFile" type="file" accept="image/*" hidden></label>
+        </div>
+        <p class="hint">The photo stays on this computer.</p>
+      </fieldset>
+    </section>
+    <section class="fly" data-fly="corners">
+      <fieldset>
+        <legend>Match the corners</legend>
+        <p class="hint" style="margin-top:0">Go full screen first. Drag the 4 red targets onto the corners of that area on the mat.
+          <kbd>Tab</kbd> picks a corner, arrows move it 1 px (<kbd>Shift</kbd> 10 px).</p>
+        <div class="row" style="margin-top:6px">
+          <button id="resetCal" class="btn">Reset corners</button>
+        </div>
+      </fieldset>
+    </section>
+    <section class="fly" data-fly="lens">
+      <fieldset>
+        <legend>Lens (only if straight lines bend)</legend>
+        <div class="row"><span class="hint" style="margin:0;width:62px">Bend</span>
+          <input id="lensK" type="range" min="-8" max="8" step="0.1" aria-label="Lens correction">
+          <span id="lensKVal" class="hint" style="margin:0;width:34px"></span></div>
+        <div class="row"><span class="hint" style="margin:0;width:62px">Centre</span>
+          <input id="lensCy" type="range" min="-50" max="150" step="1" aria-label="Lens centre height">
+          <button class="btn small" id="lensReset">Off</button></div>
+        <p class="hint">Set the corners first. Then move “Bend” until the grid's middle lines follow the mat's lines; if only one side bends, move “Centre” toward it.</p>
+      </fieldset>
+    </section>
+    <section class="fly" data-fly="square">
+      <fieldset>
+        <legend>Check it's square</legend>
+        <p class="hint" style="margin-top:0">Measure both dashed diagonals on the table. Each should be <b id="diagExpect"></b>.</p>
+        <div class="row">
+          <input id="diag1" type="number" min="0" step="0.1" aria-label="Diagonal top-left to bottom-right" title="top-left ↔ bottom-right"> <span id="diagUnit1"></span>
+          <input id="diag2" type="number" min="0" step="0.1" aria-label="Diagonal top-right to bottom-left" title="top-right ↔ bottom-left"> <span id="diagUnit2"></span>
+        </div>
+        <p class="hint" id="diagMsg"></p>
+      </fieldset>
+    </section>
+    <section class="fly" data-fly="setups">
+      <fieldset>
+        <legend>Saved setups</legend>
+        <div class="row"><select id="presetSel" aria-label="Saved setup" style="flex:1"></select>
+          <button class="btn small" id="presetUse">Use</button><button class="btn small" id="presetDel" title="Delete setup">✕</button></div>
+        <div class="row"><input id="presetName" class="text" placeholder="Name, e.g. Dining table" aria-label="Setup name">
+          <button class="btn small" id="presetSave">Save as</button></div>
+        <p class="hint">One per table or projector position. “Use” loads it here; check it, then Save.</p>
+      </fieldset>
+    </section>
+    </div>
+    <div class="project-only">
+    <section class="fly" data-fly="open">
+      <fieldset>
+        <label id="drop">Drop a PDF pattern here<br>or click to choose<input id="file" type="file" accept="application/pdf,.pdf"></label>
+      </fieldset>
+  <fieldset id="recent"></fieldset>
+    </section>
+    <section class="fly page-only" data-fly="pages">
+      <fieldset class="page-only">
+        <legend>Page</legend>
+        <div class="row"><select id="page"></select></div>
+      </fieldset>
+  <fieldset class="page-only stitch-only">
+        <legend>Join pages</legend>
+        <div class="row"><label class="hint" style="margin:0;width:62px" for="stPages">Pages</label>
+          <input id="stPages" class="text" spellcheck="false" placeholder="1-12"></div>
+        <div class="row"><label class="hint" style="margin:0;width:62px" for="stCols">Columns</label>
+          <input id="stCols" type="number" min="1" max="40" step="1"></div>
+        <div class="row"><span class="hint" style="margin:0;width:62px">Trim, mm</span>
+          <input id="trim_t" type="number" min="0" step="0.5" aria-label="Trim top" title="top">
+          <label class="hint" style="margin:0"><input type="checkbox" id="trimSame" checked> same on all sides</label></div>
+        <div class="row trim-sides"><span style="width:62px"></span>
+          <input id="trim_r" type="number" min="0" step="0.5" aria-label="Trim right" title="right">
+          <input id="trim_b" type="number" min="0" step="0.5" aria-label="Trim bottom" title="bottom">
+          <input id="trim_l" type="number" min="0" step="0.5" aria-label="Trim left" title="left"></div>
+        <div class="row"><label class="hint" style="margin:0;width:62px" for="stOverlap">Overlap, mm</label>
+          <input id="stOverlap" type="number" min="0" step="0.5"></div>
+        <p class="hint">Raise the trim until lines meet across the joins. If the pattern says to overlap pages, trim the outer margin and set the overlap instead. Use 0 or x in Pages for an empty spot, e.g. <code>1-3, x, 4-6</code>.</p>
+      </fieldset>
+    </section>
+    <section class="fly page-only" data-fly="layers">
+      <fieldset class="page-only" id="layersBox">
+        <legend>Layers / sizes <button class="btn small" id="allOn">all</button> <button class="btn small" id="allOff">none</button></legend>
+        <div id="layers"></div>
+      </fieldset>
+    </section>
+    <section class="fly page-only" data-fly="position">
+      <fieldset class="page-only">
+        <legend>Position</legend>
+        <div class="row">
+          <button class="btn" id="rotL" title="Rotate left (Q)">⟲ 90°</button>
+          <button class="btn" id="rotR" title="Rotate right (E)">⟳ 90°</button>
+          <button class="btn" id="flipH" title="Mirror (F)">⇋ Mirror</button>
+        </div>
+        <div class="row"><button class="btn" id="center">Reset position</button></div>
+        <div class="row"><span class="hint" style="margin:0">Scale</span>
+          <input id="scale" type="number" min="10" max="400" step="0.1" aria-label="Scale in percent"> %
+          <button class="btn small" id="scale100">100%</button></div>
+        <p class="hint" id="scaleWarn" hidden style="color:var(--accent)">Pattern is not at 100%. The check square shows the calibration, not this scale.</p>
+        <p class="hint">Drag on the table or use the arrow keys: 1 mm (1/16″), <kbd>Shift</kbd> 10 mm (1/2″).</p>
+      </fieldset>
+    </section>
+    <section class="fly page-only" data-fly="measure">
+      <fieldset class="page-only">
+        <legend>Measure</legend>
+        <div class="row"><button class="btn" id="measureBtn" title="Measure (M)">📏 Measure</button>
+          <button class="btn small" id="clearLines">Clear</button></div>
+        <p class="hint">Drag on the table to draw a line; drag an end to adjust. <kbd>Shift</kbd> 15° steps, <kbd>Esc</kbd> done. Type a length to set the line, or “Is really…” to fix the pattern's scale.</p>
+        <div id="lines"></div>
+      </fieldset>
+    </section>
+    <section class="fly page-only" data-fly="overview">
+      <fieldset class="page-only">
+        <legend>Overview <span class="hint">· drag to move · red = mat</span></legend>
+        <canvas id="mini"></canvas>
+      </fieldset>
+    </section>
+    <section class="fly" data-fly="lines">
+      <fieldset>
+        <legend>Lines</legend>
+        <div class="row">
+          <select id="mode" aria-label="Colours">
+            <option value="dark">Original colours on black</option>
+            <option value="one">One colour on black</option>
+            <option value="light">Original on white</option>
+          </select>
+        </div>
+        <div class="row" id="colorRow" hidden>
+          <button data-c="#ffe66d" style="background:#ffe66d" aria-label="Yellow"></button>
+          <button data-c="#7dff8a" style="background:#7dff8a" aria-label="Green"></button>
+          <button data-c="#5fd8ff" style="background:#5fd8ff" aria-label="Cyan"></button>
+          <button data-c="#ff7ad9" style="background:#ff7ad9" aria-label="Pink"></button>
+          <button data-c="#ffffff" style="background:#ffffff" aria-label="White"></button>
+        </div>
+        <div class="row">
+          <span class="hint" style="margin:0">Thicker</span>
+          <input id="weight" type="range" min="0" max="6" step="1" aria-label="Line thickness">
+          <span id="weightVal" class="hint" style="margin:0;width:54px"></span>
+        </div>
+      </fieldset>
+    </section>
+    <section class="fly" data-fly="helpers">
+      <fieldset>
+        <legend>Helpers</legend>
+        <label class="row"><input type="checkbox" id="showGrid"> Show mat grid</label>
+        <label class="row"><input type="checkbox" id="showCheck"> Show 10 cm check square</label>
+        <p class="hint">Hold a ruler against the check square. It turns red if the screen changed since calibrating.</p>
+      </fieldset>
+    </section>
+    </div>
+    <section class="fly" data-fly="info">
+      <h1>Pleats Projector</h1>
+  <p class="sub">Sewing patterns at 1:1 · works offline · nothing is uploaded</p>
   <p class="hint ctl-only" style="margin-top:12px">Full screen: double-click the projector window, or press its full-screen key.</p>
   <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate · <kbd>F</kbd> mirror · <kbd>M</kbd> measure</p>
-  <p class="hint" id="support">Free and open source. Saved you an evening of taping? <a href="https://ko-fi.com/YOUR_KOFI" target="_blank" rel="noopener">☕ Support on Ko-fi</a></p>
+  <p class="hint" id="support">Free and open source. Saved you an evening of taping? <a href="https://ko-fi.com/L8X32BN47L" target="_blank" rel="noopener">☕ Support on Ko-fi</a></p>
+    </section>
+  </div>
   <div id="photoView" hidden>
     <p id="photoMsg"></p>
     <canvas id="photoCanvas"></canvas>
