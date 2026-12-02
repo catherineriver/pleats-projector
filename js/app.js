@@ -219,10 +219,12 @@ function showDots(on = !dotsOn()) {
 }
 document.getElementById("dots").addEventListener("click", () => showDots(false));
 
-// Taking the photo from this page (one phone does it all). A phone mirrors its screen to the
-// projector, so opening the camera app would replace the dots on the table with the camera's
-// screen. Here the dots stay up: the preview helps aim, and it is hidden for the shot itself.
-let cam = null;
+// Taking the photo from this page (one phone does it all). A phone mirrors its whole screen to
+// the projector, so any camera preview on the screen lands on the table and the camera films
+// itself. So there is no preview: the screen shows only the dots, the camera runs unseen, and
+// every few frames are searched for the dots. Once two frames in a row hold all 6, that frame
+// is the photo. The count is written dimly on the table, where the person is looking.
+let cam = null, camTimer = 0;
 const camEl = (id) => document.getElementById(id);
 async function startCamera() {
   if (!S.edit) return;
@@ -236,24 +238,45 @@ async function startCamera() {
   }
   showDots(true);
   const v = camEl("camVideo"); v.srcObject = cam; v.play().catch(() => {});
-  camEl("cam").hidden = false;
+  camEl("cam").hidden = false; camMsg(0);
+  const t0 = Date.now();
+  let hits = 0;
+  const look = () => {
+    camTimer = 0;
+    if (!cam) return;
+    if (Date.now() - t0 > 60000) {
+      showDots(false);
+      $("calMsg").textContent = "Couldn't see all 6 dots. Turn the room light on, step back so the whole mat is in view, and try again.";
+      return;
+    }
+    const c = v.videoWidth ? frame(v, 1000) : null;
+    if (c) {
+      const { blobs } = PP.autocal.detect(c.getContext("2d").getImageData(0, 0, c.width, c.height));
+      const ok = !!PP.autocal.match(PH.dots.pts, blobs).H;
+      hits = ok ? hits + 1 : 0;
+      if (hits >= 2) { usePhoto(frame(v, 2000)); return; }
+      camMsg(ok ? 6 : Math.min(blobs.length, 5));
+    }
+    camTimer = setTimeout(look, 300);
+  };
+  camTimer = setTimeout(look, 800);                     // the camera settles its exposure first
+}
+function camMsg(n) {
+  camEl("camMsg").textContent = `Point the phone at the table so every dot is in view, and hold still · ${n} of 6 dots seen · tap to stop`;
+}
+// one video frame on a canvas, at most `max` px on its long side
+function frame(v, max) {
+  const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement("canvas");
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return c;
 }
 function stopCamera() {
+  clearTimeout(camTimer); camTimer = 0;
   if (cam) cam.getTracks().forEach((t) => t.stop());
   cam = null;
   const v = camEl("camVideo"); v.srcObject = null; camEl("cam").hidden = true;
 }
-async function shoot() {
-  const v = camEl("camVideo");
-  camEl("cam").hidden = true;                                  // only the dots on the table now
-  await new Promise((r) => setTimeout(r, 700));                // the camera sees the preview gone, the hand settles
-  if (!cam || !v.videoWidth) { showDots(false); return; }
-  const k = Math.min(1, 2000 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement("canvas");
-  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
-  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-  usePhoto(c);
-}
-camEl("cam").addEventListener("click", (e) => e.stopPropagation());   // its buttons don't dismiss the dots
 
 const photoOpen = () => !$("photoView").hidden;
 function photoMsg(text, bad) { const m = $("photoMsg"); m.textContent = text; m.classList.toggle("bad", !!bad); }
@@ -1087,8 +1110,6 @@ $("photoFile").onchange = (e) => e.target.files[0] && openPhoto(e.target.files[0
 $("photoUse").onclick = usePhotoCorners;
 $("camBtn").onclick = startCamera;
 $("camBtn").hidden = !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-camEl("camShoot").onclick = shoot;
-camEl("camCancel").onclick = () => showDots(false);
 $("photoUndo").onclick = () => { PH.taps.pop(); drawPhoto(); updatePhotoButtons(); };
 $("photoCancel").onclick = closePhoto;
 bindPhoto();
