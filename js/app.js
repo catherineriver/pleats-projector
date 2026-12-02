@@ -28,8 +28,15 @@ const screenNow = () => ({ w: innerWidth, h: innerHeight, fullscreen: !!document
 
 function defaultCorners(c) {
   const { w, h } = matMM(c);
-  const s = Math.min(innerWidth * 0.7 / w, innerHeight * 0.7 / h);   // keeps the mat's aspect (PP #347)
-  const x0 = (innerWidth - w * s) / 2, y0 = (innerHeight - h * s) / 2;
+  let s = Math.min(innerWidth * 0.7 / w, innerHeight * 0.7 / h);   // keeps the mat's aspect (PP #347)
+  let x0 = (innerWidth - w * s) / 2;
+  // on a narrow screen (a phone) the icon rail would cover the left corners: use the space beside it
+  const rail = document.querySelector("#panel:not(.hidden) .rail"), L = rail ? rail.getBoundingClientRect().right + 16 : 0;
+  if (x0 < L && innerWidth - L > 100) {
+    s = Math.min((innerWidth - L) * 0.8 / w, innerHeight * 0.7 / h);
+    x0 = L + (innerWidth - L - w * s) / 2;
+  }
+  const y0 = (innerHeight - h * s) / 2;
   return [[x0, y0], [x0 + w * s, y0], [x0 + w * s, y0 + h * s], [x0, y0 + h * s]];
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
