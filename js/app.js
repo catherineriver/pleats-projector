@@ -331,14 +331,14 @@ function drawPhoto(at) {
   // magnifier while dragging a point: a finger hides the corner it is placing
   if (PH.drag >= 0) {
     const p = PH.taps[PH.drag], S0 = 160, z = Math.max(3 * k, 2), half = S0 / 2 / z;
-    const lx = P(p)[0] < r.width / 2 ? r.width - S0 - 8 : 8, ly = 8;
+    const lx = Math.round(P(p)[0] < r.width / 2 ? r.width - S0 - 8 : 8), ly = 8;   // whole pixels: a crisp frame
     g.save(); g.beginPath(); g.rect(lx, ly, S0, S0); g.clip();
     g.fillStyle = "#000"; g.fillRect(lx, ly, S0, S0);
     g.imageSmoothingEnabled = false;
     g.drawImage(img, p[0] - half, p[1] - half, 2 * half, 2 * half, lx, ly, S0, S0);
     g.strokeStyle = "#ff3b6b"; g.beginPath();
     g.moveTo(lx, ly + S0 / 2); g.lineTo(lx + S0, ly + S0 / 2); g.moveTo(lx + S0 / 2, ly); g.lineTo(lx + S0 / 2, ly + S0); g.stroke();
-    g.restore(); g.strokeStyle = "#fff"; g.strokeRect(lx, ly, S0, S0);
+    g.restore(); g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(lx, ly, S0, S0);
   }
 }
 function bindPhoto() {
