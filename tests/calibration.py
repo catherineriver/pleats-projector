@@ -24,6 +24,8 @@ checks = [
         "const m = $('calMsg').textContent; $('cancelCal').click(); return m.includes('was made at 1×1');"), True),
     ("use it later", step("A.startCalibrating(); A.setCorners(S.edit.corners.map(([x, y]) => [x + 20, y])); "
         "$('presetUse').click(); const back = S.edit.corners[0][0] === S.cal.corners[0][0]; A.saveCalibration(); return back;"), True),
+    ("A4 sheet: size set, corners in its shape", step("A.startCalibrating(); $('a4Tall').click(); const c = S.edit.corners, w = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]), h = Math.hypot(c[3][0] - c[0][0], c[3][1] - c[0][1]);"
+        "const r = [S.edit.unit, S.edit.matW, S.edit.matH, Math.abs(h / w - 29.7 / 21) < 0.01]; $('cancelCal').click(); return r;"), ["cm", 21, 29.7, True]),
     ("delete it", step("A.startCalibrating(); $('presetDel').click(); const n = $('presetSel').options.length; A.saveCalibration(); return n;"), 0),
     ("join with no overlap", step(f"const b = Uint8Array.from(atob('{tiles}'), c => c.charCodeAt(0)); await A.openPdf(new File([b], 'tiles.pdf')); {wait(2500)}"
         "return [Math.round(S.pat.w), Math.round(S.pat.h)];"), [420, 594]),

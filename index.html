@@ -6,6 +6,16 @@
 <title>Pleats Projector: free sewing pattern projector app, PDF patterns at 1:1</title>
 <meta name="description" content="Pleats Projector projects PDF sewing patterns onto your cutting table at true 1:1 scale. Free projector sewing app: A0 and A4 PDFs, layers, calibration. Works offline, your pattern never leaves your computer.">
 <link rel="canonical" href="https://plts.app/projector">
+<!-- added to the home screen it opens without the browser's address bar and tabs, which a
+     phone mirrored to the projector would otherwise put on the table -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Projector">
+<meta name="theme-color" content="#000000">
 <meta property="og:title" content="Pleats Projector: free sewing pattern projector app">
 <meta property="og:description" content="Project PDF sewing patterns onto fabric at true 1:1 scale. Free, open source, works offline.">
 <meta property="og:url" content="https://plts.app/projector">
@@ -301,6 +311,11 @@
           <select id="unit" aria-label="Unit"><option value="cm">cm</option><option value="in">in</option></select>
         </div>
         <p class="hint">Measure between two printed grid lines you can see, not the mat edge.</p>
+        <div class="row" style="margin-top:6px">
+          <button id="a4Wide" class="btn" title="An A4 sheet lying wide: 29.7 × 21 cm">A4 sheet ↔</button>
+          <button id="a4Tall" class="btn" title="An A4 sheet standing tall: 21 × 29.7 cm">A4 sheet ↕</button>
+        </div>
+        <p class="hint">No mat? Lay an A4 sheet in the middle of the table and drag the 4 corners onto its corners.</p>
       </fieldset>
     </section>
     <section class="fly" data-fly="photo">
