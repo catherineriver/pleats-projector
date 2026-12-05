@@ -60,12 +60,14 @@ PP.render = (() => {
 
   // Render one PDF page to a canvas whose CSS size is in millimetres.
   // pxPerMM: how many canvas pixels to use per millimetre (match the projector).
-  const pageMM = (page) => { const v = page.getViewport({ scale: 1 }); return { w: v.width * PT_MM, h: v.height * PT_MM }; };
+  // turn: extra clockwise rotation in degrees, for pages printed sideways
+  const rotOf = (page, turn = 0) => ((page.rotate || 0) + turn) % 360;
+  const pageMM = (page, turn = 0) => { const v = page.getViewport({ scale: 1, rotation: rotOf(page, turn) }); return { w: v.width * PT_MM, h: v.height * PT_MM }; };
   const densityFor = (wMM, hMM, pxPerMM) => Math.min(Math.sqrt(MAX_CANVAS_PX / (wMM * hMM)), Math.max(1, pxPerMM));
 
   // Draw one page into a fresh canvas at q canvas-px per mm.
-  function drawPage(page, q, { pxPerMM, occ, minLineDevicePx = 0, color = null }) {
-    const viewport = page.getViewport({ scale: q * PT_MM });
+  function drawPage(page, q, { pxPerMM, occ, minLineDevicePx = 0, color = null, turn = 0 }) {
+    const viewport = page.getViewport({ scale: q * PT_MM, rotation: rotOf(page, turn) });
     const canvas = document.createElement("canvas");
     canvas.width = Math.floor(viewport.width); canvas.height = Math.floor(viewport.height);
     const ctx = canvas.getContext("2d");
@@ -88,30 +90,47 @@ PP.render = (() => {
     return { canvas, wMM, hMM, task, done: task.promise.then(() => canvas) };
   }
 
-  // Tile home-print pages into one sheet. pages: page numbers, 0 = blank tile.
-  // trim: mm cut from each page edge {t, r, b, l}. Every tile gets the size of the
-  // first page's trimmed area, so pages with different margins still line up (PP #142).
-  // overlap: mm each tile overlaps the one before it, for patterns printed with an
-  // "overlap here" margin instead of a cut line (PP #179). Later pages are drawn on top.
   // Where tile i goes. Pages fill row by row, or column by column (byCol: 1 2 3 go down
   // the first column). In column order the count still sets the columns; empty ones are dropped.
-  function tileGrid(n, cols, byCol) {
+  // revCols / revRows mirror the grid, for patterns numbered from the right or from the bottom.
+  function tileGrid(n, cols, byCol, revCols = false, revRows = false) {
     cols = Math.max(1, Math.min(cols, n));
     const rows = Math.ceil(n / cols);
     if (byCol) cols = Math.ceil(n / rows);
-    const at = (i) => (byCol ? [Math.floor(i / rows), i % rows] : [i % cols, Math.floor(i / cols)]);
+    const at = (i) => {
+      let [c, r] = byCol ? [Math.floor(i / rows), i % rows] : [i % cols, Math.floor(i / cols)];
+      if (revCols) c = cols - 1 - c;
+      if (revRows) r = rows - 1 - r;
+      return [c, r];
+    };
     return { cols, rows, at };
   }
 
-  async function renderStitched(pdf, pages, cols, trim, opts, overlap = 0, byCol = false) {
-    const first = await pdf.getPage(pages.find((n) => n > 0) || 1);
-    const size = pageMM(first);
+  // The joined sheet, in mm. size: one page as shown (after turn). L: { cols, byCol, revCols,
+  // revRows, trim {t, r, b, l}, gapX, gapY }. trim: mm cut from each page edge; every tile gets
+  // the first page's trimmed size, so pages with different margins still line up (PP #142).
+  // gapX / gapY: mm between tiles side to side / up and down; negative = they overlap, for
+  // patterns with an "overlap here" margin (PP #179). Later pages are drawn on top.
+  function sheetLayout(n, size, L) {
+    const g = tileGrid(Math.max(1, n), Math.max(1, L.cols | 0), !!L.byCol, !!L.revCols, !!L.revRows);
+    const trim = L.trim || { t: 0, r: 0, b: 0, l: 0 };
     const cw = Math.max(1, size.w - trim.l - trim.r), ch = Math.max(1, size.h - trim.t - trim.b);
-    const grid = tileGrid(pages.length, cols, byCol), rows = grid.rows;
-    cols = grid.cols;
-    const ov = Math.min(overlap, cw - 1, ch - 1);
-    const sx = cw - ov, sy = ch - ov;                  // step between tiles
-    const wMM = sx * (cols - 1) + cw, hMM = sy * (rows - 1) + ch;
+    const sx = Math.max(1, cw + (L.gapX || 0)), sy = Math.max(1, ch + (L.gapY || 0));     // step between tiles
+    return { ...g, trim, cw, ch, sx, sy, wMM: sx * (g.cols - 1) + cw, hMM: sy * (g.rows - 1) + ch,
+      pos: (i) => { const [c, r] = g.at(i); return [c * sx, r * sy]; } };
+  }
+  // Paint one page's trimmed area into its tile. On paper colours multiply, so a later page's
+  // blank margin can't paint over lines in the overlap.
+  function drawTile(ctx, q, lay, i, src, srcQ, color) {
+    const [x, y] = lay.pos(i), k = srcQ;
+    ctx.globalCompositeOperation = color ? "source-over" : "multiply";
+    ctx.drawImage(src, lay.trim.l * k, lay.trim.t * k, lay.cw * k, lay.ch * k, x * q, y * q, lay.cw * q, lay.ch * q);
+  }
+
+  // Tile home-print pages into one sheet. pages: page numbers, 0 = blank tile. L: see sheetLayout, plus turn.
+  async function renderStitched(pdf, pages, L, opts) {
+    const first = await pdf.getPage(pages.find((n) => n > 0) || 1);
+    const lay = sheetLayout(pages.length, pageMM(first, L.turn), L), { wMM, hMM } = lay;
     const q = densityFor(wMM, hMM, opts.pxPerMM);
     const canvas = document.createElement("canvas");
     canvas.width = Math.floor(wMM * q); canvas.height = Math.floor(hMM * q);
@@ -125,18 +144,15 @@ PP.render = (() => {
         if (!pages[i]) continue;
         if (cancelled) throw Object.assign(new Error("cancelled"), { name: "RenderingCancelledException" });
         const page = await pdf.getPage(pages[i]);
-        const p = drawPage(page, q, opts);
+        const p = drawPage(page, q, { ...opts, turn: L.turn || 0 });
         inner = p.task;
         await p.task.promise;
-        const [col, row] = grid.at(i);
-        // On paper colours, multiply: a later page's blank margin must not paint over lines in the overlap
-        ctx.globalCompositeOperation = opts.color ? "source-over" : "multiply";
-        ctx.drawImage(p.canvas, trim.l * q, trim.t * q, cw * q, ch * q, col * sx * q, row * sy * q, cw * q, ch * q);
+        drawTile(ctx, q, lay, i, p.canvas, q, opts.color);
       }
       return canvas;
     })();
     return { canvas, wMM, hMM, task, done };
   }
 
-  return { renderPage, renderStitched, tileGrid, pageMM, PT_MM };
+  return { renderPage, renderStitched, tileGrid, sheetLayout, drawTile, drawPage, pageMM, PT_MM };
 })();

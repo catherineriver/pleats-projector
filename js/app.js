@@ -734,6 +734,8 @@ function erasePointer(e) {
 const workerReady = PP.workerReady || Promise.resolve();
 async function openPdf(file) {
   status("Opening " + file.name + "…");
+  S.fileName = file.name;
+  if (!arEl("arrange").hidden) arrangeClose(false);
   try {
     await workerReady;
     const buf = await file.arrayBuffer();
@@ -774,6 +776,7 @@ async function openPdf(file) {
       openedAt: now, pdf: buf, state: st || null });
     S.projectId = id;
     refreshRecent();
+    if (homePrint && !st) arrangeOpen();     // a fresh pile of pages: show how they join first
     await renderPage();
     saveState();
   } catch (err) {
@@ -872,7 +875,7 @@ async function doRender() {
   const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null };
   const st = S.stitch;
   const r = current = st
-    ? await render.renderStitched(S.pdf, parsePages(st.pages, S.pdf.numPages), Math.max(1, st.cols | 0), st.trim, opts, st.overlap || 0, st.order === "cols")
+    ? await render.renderStitched(S.pdf, stitchPages(st), stitchLayout(st), opts)
     : await render.renderPage(page, opts);
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
@@ -907,6 +910,14 @@ function parsePages(str, n) {
   }
   return out.length ? out : Array.from({ length: n }, (_, i) => i + 1);
 }
+// the join's tiles: empty spots first, then the pages
+const stitchPages = (st) => Array(Math.max(0, st.blank | 0)).fill(0).concat(parsePages(st.pages, S.pdf.numPages));
+const gapsOf = (st) => [st.gapX ?? -(st.overlap || 0), st.gapY ?? -(st.overlap || 0)];   // older saves had one overlap
+const stitchLayout = (st) => {
+  const [gapX, gapY] = gapsOf(st);
+  return { cols: Math.max(1, st.cols | 0), byCol: st.order === "cols", revCols: !!st.revCols, revRows: !!st.revRows,
+    trim: st.trim, gapX, gapY, turn: st.turn || 0 };
+};
 function syncStitchInputs() {
   body.classList.toggle("stitching", !!S.stitch);
   if (!S.stitch) return;
@@ -914,15 +925,16 @@ function syncStitchInputs() {
   $("stPages").value = st.pages; $("stCols").value = st.cols;
   $("stOrder").value = st.order || "rows";
   for (const k of ["t", "r", "b", "l"]) $("trim_" + k).value = st.trim[k];
-  $("stOverlap").value = st.overlap || 0;
+  $("stOverlap").value = Math.max(0, -gapsOf(st)[0]);
 }
-function readStitch() {
+function readStitch(e) {
   const st = S.stitch;
   st.pages = $("stPages").value;
   st.cols = Math.max(1, parseInt($("stCols").value, 10) || 1);
   st.order = $("stOrder").value;
   for (const k of ["t", "r", "b", "l"]) st.trim[k] = Math.max(0, parseFloat($("trim_" + k).value) || 0);
-  st.overlap = Math.max(0, parseFloat($("stOverlap").value) || 0);
+  // the one overlap field sets both directions; separate ones come from the arrange view
+  if (e && e.target && e.target.id === "stOverlap") { st.overlap = Math.max(0, parseFloat($("stOverlap").value) || 0); st.gapX = st.gapY = -st.overlap; }
   if ($("trimSame").checked) {
     const v = st.trim.t;
     for (const k of ["r", "b", "l"]) { st.trim[k] = v; $("trim_" + k).value = v; }
@@ -1306,6 +1318,7 @@ function onKey(e) {
   const t = e.target;
   if ((t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "range") || t.tagName === "SELECT") return;
   const k = e.key;
+  if (!arEl("arrange").hidden) { if (k === "Escape") arrangeClose(false); return; }
   // any key brings the panel back after the photo, and isn't also a click on a focused button
   if (dotsOn()) { if (!cam || k === "Escape") { e.preventDefault(); showDots(false); } return; }
   if (photoOpen()) { if (k === "Escape") closePhoto(); return; }
@@ -1346,6 +1359,178 @@ function onKey(e) {
   if (k === "Escape" && S.measuring) setMeasuring(false);
 }
 
+/* ================= arrange pages: the whole join, full screen ================= */
+// Shows every page of the join at once with its number, so the order and the overlaps can be
+// set by eye. Pages are drawn once at a low density and then only re-placed, so the sliders
+// move the tiles live. Nothing changes on the table until Done.
+const AR = { d: null, cache: new Map(), q: 2, size: null, gen: 0, k: 1, x: 0, y: 0, fit: true, raf: 0 };
+const arEl = (id) => document.getElementById(id);
+async function arrangeOpen() {
+  if (!S.pdf || !S.stitch) return;
+  const d = AR.d = clone(S.stitch);
+  [d.gapX, d.gapY] = gapsOf(d);
+  d.turn = d.turn || 0; d.blank = d.blank | 0; d.order = d.order || "rows";
+  AR.fit = true; AR.gen++;
+  arEl("arrange").hidden = false;
+  arEl("arName").textContent = S.fileName || "";
+  await arPageSize();
+  arSync(); arDraw(); arLoad();
+}
+function arrangeClose(apply) {
+  arEl("arrange").hidden = true; AR.gen++;
+  if (!apply || !AR.d) return;
+  const d = AR.d;
+  d.overlap = Math.max(0, -Math.min(d.gapX, d.gapY));
+  Object.assign(S.stitch, d);
+  syncStitchInputs(); renderPage(); saveState();
+}
+async function arPageSize() {
+  const pages = stitchPages(AR.d), n = pages.find((x) => x > 0) || 1;
+  AR.size = render.pageMM(await S.pdf.getPage(n), AR.d.turn);
+  // about 10 megapixels for the whole sheet: sharp enough to see lines meet, quick to draw
+  const area = AR.size.w * AR.size.h * Math.max(1, pages.length);
+  AR.q = Math.max(0.8, Math.min(3, Math.sqrt(10e6 / area)));
+}
+// render the pages the join uses, one by one, redrawing as they arrive
+async function arLoad() {
+  const gen = AR.gen, turn = AR.d.turn;
+  for (const n of [...new Set(stitchPages(AR.d).filter((x) => x > 0))]) {
+    const key = n + ":" + turn + ":" + AR.q;
+    if (AR.cache.has(key)) continue;
+    const { canvas, task } = render.drawPage(await S.pdf.getPage(n), AR.q, { pxPerMM: AR.q, occ: S.occ, turn });
+    await task.promise;
+    if (gen !== AR.gen) return;
+    AR.cache.set(key, canvas);
+    arDraw();
+  }
+}
+const arLayout = () => render.sheetLayout(stitchPages(AR.d).length, AR.size, stitchLayout(AR.d));
+function arDraw() {
+  cancelAnimationFrame(AR.raf);
+  AR.raf = requestAnimationFrame(() => {
+    if (arEl("arrange").hidden || !AR.size) return;
+    const d = AR.d, pages = stitchPages(d), lay = arLayout(), q = AR.q;
+    const c = arEl("arCanvas"), g = c.getContext("2d");
+    c.width = Math.ceil(lay.wMM * q); c.height = Math.ceil(lay.hMM * q);
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    pages.forEach((n, i) => { const src = n && AR.cache.get(n + ":" + d.turn + ":" + q); if (src) render.drawTile(g, q, lay, i, src, q, null); });
+    g.globalCompositeOperation = "source-over";
+    const sh = arEl("arSheet");
+    sh.style.width = lay.wMM + "px"; sh.style.height = lay.hMM + "px";
+    if (AR.fit) arFit(lay);
+    arOverlay(lay, pages);
+    arEl("arCols").textContent = lay.cols; arEl("arRows").textContent = lay.rows;
+    arEl("arInfo").textContent = `${pages.filter(Boolean).length} pages · ${(lay.wMM / 10).toFixed(1)} × ${(lay.hMM / 10).toFixed(1)} cm`;
+  });
+}
+// page numbers, tile edges and column / row numbers, sized in screen px whatever the zoom
+function arOverlay(lay, pages) {
+  const o = arEl("arOver"), k = AR.k, px = (v) => v / k;
+  o.setAttribute("width", lay.wMM); o.setAttribute("height", lay.hMM);
+  o.setAttribute("viewBox", `0 0 ${lay.wMM} ${lay.hMM}`);
+  const kids = [];
+  pages.forEach((n, i) => {
+    const [x, y] = lay.pos(i);
+    kids.push(svgEl("rect", { x, y, width: lay.cw, height: lay.ch, class: n ? "tile" : "tile empty" }));
+    const label = n ? String(n) : "·", w = px(8 + 7 * label.length), h = px(16);
+    kids.push(svgEl("rect", { x, y, width: w, height: h, class: "badge" }));
+    const t = svgEl("text", { x: x + px(4), y: y + px(12), class: "num", "font-size": px(11) });
+    t.textContent = label; kids.push(t);
+  });
+  for (let c = 0; c < lay.cols; c++) {
+    const t = svgEl("text", { x: c * lay.sx + lay.cw / 2, y: -px(6), class: "ruler", "font-size": px(10), "text-anchor": "middle" });
+    t.textContent = c + 1; kids.push(t);
+  }
+  for (let r = 0; r < lay.rows; r++) {
+    const t = svgEl("text", { x: -px(8), y: r * lay.sy + lay.ch / 2, class: "ruler", "font-size": px(10), "text-anchor": "end" });
+    t.textContent = r + 1; kids.push(t);
+  }
+  o.replaceChildren(...kids);
+}
+function arFit(lay = arLayout()) {
+  const v = arEl("arView"), pad = 28;
+  AR.k = Math.max(0.01, Math.min((v.clientWidth - 2 * pad) / lay.wMM, (v.clientHeight - 2 * pad) / lay.hMM));
+  AR.x = (v.clientWidth - lay.wMM * AR.k) / 2; AR.y = (v.clientHeight - lay.hMM * AR.k) / 2;
+  arPlace();
+}
+function arPlace() { arEl("arSheet").style.transform = `translate(${AR.x}px, ${AR.y}px) scale(${AR.k})`; }
+function arZoom(f, cx, cy) {
+  const v = arEl("arView").getBoundingClientRect();
+  if (cx === undefined) { cx = v.width / 2; cy = v.height / 2; } else { cx -= v.left; cy -= v.top; }
+  const k = Math.max(0.02, Math.min(40, AR.k * f)); f = k / AR.k;
+  AR.x = cx - (cx - AR.x) * f; AR.y = cy - (cy - AR.y) * f; AR.k = k; AR.fit = false;
+  arPlace(); arOverlay(arLayout(), stitchPages(AR.d));
+}
+function arSync() {
+  const d = AR.d, same = ["r", "b", "l"].every((k) => d.trim[k] === d.trim.t);
+  if (document.activeElement !== arEl("arPages")) arEl("arPages").value = d.pages;
+  arEl("arBlank").textContent = d.blank;
+  arEl("arTurn").textContent = `⟳ ${d.turn}°`;
+  arEl("arOrder").textContent = d.order === "cols" ? "Column by column ↓" : "Row by row →";
+  arEl("arRevCols").classList.toggle("on", !!d.revCols); arEl("arRevRows").classList.toggle("on", !!d.revRows);
+  arEl("arTrim").textContent = same ? `${d.trim.t} mm` : "mixed";
+  arEl("arGapX").value = d.gapX; arEl("arGapXv").textContent = `${d.gapX} mm`;
+  arEl("arGapY").value = d.gapY; arEl("arGapYv").textContent = `${d.gapY} mm`;
+}
+function arChange(fn, relayout = true) {
+  fn(AR.d);
+  if (relayout) AR.fit = true;
+  arSync(); arDraw();
+}
+function bindArrange() {
+  arEl("arOpen") && (arEl("arOpen").onclick = arrangeOpen);
+  arEl("arCancel").onclick = () => arrangeClose(false);
+  arEl("arDone").onclick = () => arrangeClose(true);
+  arEl("arIn").onclick = () => arZoom(1.4);
+  arEl("arOut").onclick = () => arZoom(1 / 1.4);
+  arEl("arFit").onclick = () => { AR.fit = true; arFit(); arOverlay(arLayout(), stitchPages(AR.d)); };
+  arEl("arrange").querySelector("footer").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ar]");
+    if (!b) return;
+    const [what, by] = b.dataset.ar.split(":"), v = +by;
+    arChange((d) => {
+      const n = stitchPages(d).length;
+      if (what === "cols") d.cols = Math.max(1, Math.min(n, arLayout().cols + v));
+      if (what === "rows") { const r = Math.max(1, Math.min(n, arLayout().rows + v)); d.cols = Math.ceil(n / r); }
+      if (what === "blank") d.blank = Math.max(0, Math.min(40, d.blank + v));
+      if (what === "trim") for (const k of ["t", "r", "b", "l"]) d.trim[k] = Math.max(0, +(d.trim[k] + v).toFixed(1));
+      if (what === "gapX" || what === "gapY") d[what] = Math.max(-40, Math.min(20, +(d[what] + v).toFixed(1)));
+    }, what !== "gapX" && what !== "gapY" && what !== "trim");
+    if (what === "blank") arLoad();
+  });
+  arEl("arPages").onchange = (e) => { arChange((d) => { d.pages = e.target.value.trim() || `1-${S.pdf.numPages}`; }); arLoad(); };
+  arEl("arTurn").onclick = async () => {
+    AR.d.turn = (AR.d.turn + 90) % 360; AR.gen++;
+    await arPageSize(); arChange(() => {}); arLoad();
+  };
+  arEl("arOrder").onclick = () => arChange((d) => { d.order = d.order === "cols" ? "rows" : "cols"; });
+  arEl("arRevCols").onclick = () => arChange((d) => { d.revCols = !d.revCols; }, false);
+  arEl("arRevRows").onclick = () => arChange((d) => { d.revRows = !d.revRows; }, false);
+  for (const id of ["arGapX", "arGapY"]) arEl(id).oninput = (e) => arChange((d) => { d[id === "arGapX" ? "gapX" : "gapY"] = +e.target.value; }, false);
+  // drag to look around, wheel or two fingers to zoom
+  const v = arEl("arView"), ptr = new Map();
+  let last = null;
+  const mid = () => { const p = [...ptr.values()]; return p.length > 1 ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])] : [p[0][0], p[0][1], 0]; };
+  v.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("#arZoom")) return;
+    try { v.setPointerCapture(e.pointerId); } catch (_) {}
+    ptr.set(e.pointerId, [e.clientX, e.clientY]); last = mid(); v.classList.add("panning");
+  });
+  v.addEventListener("pointermove", (e) => {
+    if (!ptr.has(e.pointerId)) return;
+    ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    const m = mid();
+    AR.x += m[0] - last[0]; AR.y += m[1] - last[1]; AR.fit = false; arPlace();
+    if (m[2] && last[2]) arZoom(m[2] / last[2], m[0], m[1]);
+    last = m;
+  });
+  const up = (e) => { ptr.delete(e.pointerId); if (ptr.size) last = mid(); else v.classList.remove("panning"); };
+  v.addEventListener("pointerup", up); v.addEventListener("pointercancel", up);
+  v.addEventListener("wheel", (e) => { e.preventDefault(); arZoom(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
+  addEventListener("resize", () => { if (!arEl("arrange").hidden && AR.fit) arDraw(); });
+}
+bindArrange();
+
 /* ================= start ================= */
 S.view = Object.assign(S.view, store.get("view", {}));
 $("mode").value = S.view.mode; $("weight").value = S.view.weight;
@@ -1359,5 +1544,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { S, PH, setRot, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { arrangeOpen, arrangeClose, AR, S, PH, setRot, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();
