@@ -99,12 +99,23 @@
   /* ---------- control panel, styled like the Pleats app ---------- */
   /* Photoshop-style: a rail of icons; each opens one flyout beside it. The open flyout is
      a class on #panel, so it moves into the control window with the panel. */
-  #panel { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+  /* --px/--py: where the panel was dragged to (by the grips on the rail); unset, it sits top left.
+     On the right half of the screen (.right) the flyout opens on the rail's left side. */
+  #panel { position: fixed; --top: var(--py, max(12px, env(safe-area-inset-top)));
+    top: var(--top); left: var(--px, max(12px, env(safe-area-inset-left)));
     display: flex; align-items: flex-start; gap: 6px; max-height: calc(100% - 24px); z-index: 10; }
+  #panel.right { flex-direction: row-reverse; left: auto; right: var(--pr); }
+  #panel.right #hidePanel svg { transform: scaleX(-1); }
+  .grip { flex: none; height: 14px; margin: -4px -3px 2px; border-radius: 5px; cursor: grab; touch-action: none; position: relative; }
+  .grip:last-child { margin: 2px -3px -4px; }
+  .grip::before { content: ""; position: absolute; left: 50%; top: 50%; width: 24px; height: 4px; margin: -2px 0 0 -12px; border-radius: 2px; background: var(--line); }
+  .grip:hover::before, #panel.moving .grip::before { background: var(--muted); }
+  #panel.moving .grip { cursor: grabbing; }
+  html.ctl .grip { display: none; }
   #panel.hidden { display: none; }
   .rail, .flyouts { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
   .rail { width: 62px; padding: 6px 5px; display: flex; flex-direction: column; gap: 2px;
-    max-height: calc(100dvh - 24px); overflow-y: auto; scrollbar-width: none; flex: none; }
+    max-height: calc(100dvh - var(--top) - 12px); overflow-y: auto; scrollbar-width: none; flex: none; }
   .rail-group { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--line); }
   .rail-mode { display: flex; flex-direction: column; gap: 2px; }
   .rail-end { margin-top: auto; }
@@ -120,7 +131,7 @@
   .rb.primary { color: var(--on-btn); background: var(--btn); }
   .rb.primary:hover { background: var(--btn-deep); color: var(--on-btn); }
   /* dvh: on a phone 100vh also counts the space under the browser's toolbar */
-  .flyouts { display: none; position: relative; width: min(320px, calc(100vw - 98px)); padding: 16px; max-height: calc(100dvh - 24px); overflow: auto; }
+  .flyouts { display: none; position: relative; width: min(320px, var(--room, calc(100vw - 98px))); padding: 16px; max-height: calc(100dvh - var(--top) - 12px); overflow: auto; }
   #panel.open .flyouts, #panel.peek .flyouts,
   body.calibrating #panel:has(#calMsg:not(:empty)) .flyouts,
   body:not(.calibrating) #panel:has(#panelWarn:not([hidden])) .flyouts { display: block; }
@@ -172,6 +183,7 @@
   kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
   #showPanel { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); z-index: 9; opacity: .3; }
   #showPanel:hover { opacity: 1; }
+  body:has(#panel:not(.hidden)) #showPanel { display: none; }   /* it was under the panel; seen once the panel is dragged away */
   .page-only { display: none; }
   body.has-pdf .page-only { display: block; }
   body:not(.stitching) .stitch-only { display: none; }
@@ -197,7 +209,8 @@
   body.dots-on:not(.remote) #panel, body.dots-on .handle, body.dots-on #warn, body.dots-on #showPanel { visibility: hidden; }
   /* the photo view fills the visible screen; the photo takes what the message and buttons leave,
      so the buttons stay above a phone browser's toolbar */
-  #panel.photo-mode { right: max(12px, env(safe-area-inset-right)); width: auto; z-index: 20;
+  #panel.photo-mode { --top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right)); width: auto; z-index: 20;
     height: calc(100dvh - 2 * max(12px, env(safe-area-inset-top))); max-height: none; }
   #panel.photo-mode > :not(#photoView) { display: none; }
   #panel.photo-mode { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
@@ -260,6 +273,7 @@
 
 <aside id="panel">
   <nav class="rail" aria-label="Tools">
+    <div class="grip" title="Drag to move the panel" aria-hidden="true"></div>
     <div class="rail-mode">
       <button class="rb" id="tabCal" title="Step 1: calibrate the table" aria-label="Calibrate"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Calibrate</span></button>
       <button class="rb" id="tabProj" title="Step 2: project a pattern" aria-label="Project"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="8" width="19" height="9" rx="2"/><circle cx="15.5" cy="12.5" r="2.5"/><path d="M6 12.5h4M7 17v2.5M17 17v2.5"/></svg><span>Project</span></button>
@@ -294,6 +308,7 @@
       <button class="rb ctl-only" id="dock" title="Put the controls back on the projection" aria-label="Dock"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 12h5M15.5 9.5L13 12l2.5 2.5"/></svg><span>Dock</span></button>
       <button class="rb" id="hidePanel" title="Hide the panel (H)" aria-label="Hide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg><span>Hide</span></button>
     </div>
+    <div class="grip" title="Drag to move the panel" aria-hidden="true"></div>
   </nav>
   <div class="flyouts">
     <button class="btn small fly-close" data-fly-close aria-label="Close panel" title="Close">✕</button>

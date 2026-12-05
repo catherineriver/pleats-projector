@@ -31,10 +31,13 @@ function defaultCorners(c) {
   let s = Math.min(innerWidth * 0.7 / w, innerHeight * 0.7 / h);   // keeps the mat's aspect (PP #347)
   let x0 = (innerWidth - w * s) / 2;
   // on a narrow screen (a phone) the icon rail would cover the left corners: use the space beside it
-  const rail = document.querySelector("#panel:not(.hidden) .rail"), L = rail ? rail.getBoundingClientRect().right + 16 : 0;
-  if (x0 < L && innerWidth - L > 100) {
-    s = Math.min((innerWidth - L) * 0.8 / w, innerHeight * 0.7 / h);
-    x0 = L + (innerWidth - L - w * s) / 2;
+  // (the rail may have been dragged to the right: then the free space is on its left)
+  const rail = document.querySelector("#panel:not(.hidden) .rail"), rr = rail && rail.getBoundingClientRect();
+  const onRight = rr && rr.left + rr.width / 2 > innerWidth / 2;
+  const L = rr && !onRight ? rr.right + 16 : 0, R = rr && onRight ? rr.left - 16 : innerWidth;
+  if ((x0 < L || x0 + w * s > R) && R - L > 100) {
+    s = Math.min((R - L) * 0.8 / w, innerHeight * 0.7 / h);
+    x0 = L + (R - L - w * s) / 2;
   }
   const y0 = (innerHeight - h * s) / 2;
   return [[x0, y0], [x0 + w * s, y0], [x0 + w * s, y0 + h * s], [x0, y0 + h * s]];
@@ -305,7 +308,7 @@ function usePhoto(c) {
   const { blobs } = PP.autocal.detect(c.getContext("2d").getImageData(0, 0, c.width, c.height));
   const r = PP.autocal.match(dots.pts, blobs);
   PH.found = r.H ? Object.assign(r, { screen: dots.screen }) : null;
-  $("panel").classList.remove("hidden"); $("panel").classList.add("photo-mode"); $("photoView").hidden = false;
+  $("panel").classList.remove("hidden"); $("panel").classList.add("photo-mode"); $("photoView").hidden = false; placePanel();
   if (PH.found) photoMsg("Found the 6 dots. Now tap the 4 corners of the grid area, in any order. Drag a point to fine-tune it.");
   else if (r.error === "few") photoMsg(`Found ${r.found} bright spot${r.found === 1 ? "" : "s"}, need the 6 dots. Retake it with every dot on the table and the room light on.`, true);
   else photoMsg("Something else bright is in the photo (a lamp, a window, glare), so the dots can't be told apart. Retake it without that.", true);
@@ -313,7 +316,7 @@ function usePhoto(c) {
   requestAnimationFrame(() => drawPhoto());
 }
 function closePhoto() {
-  $("photoView").hidden = true; $("panel").classList.remove("photo-mode");
+  $("photoView").hidden = true; $("panel").classList.remove("photo-mode"); placePanel();
   PH.img = null; PH.found = null; PH.taps = []; PH.drag = -1;
   $("photoFile").value = "";
 }
@@ -1002,7 +1005,7 @@ function openControlWindow() {
   }));
   d.body.className = body.className;
   d.body.append(d.adoptNode($("panel")));
-  $("panel").classList.remove("hidden");
+  $("panel").classList.remove("hidden"); placePanel();
   body.classList.add("remote");
   w.addEventListener("keydown", onKey);
   w.addEventListener("resize", () => PH.img && drawPhoto());
@@ -1016,7 +1019,7 @@ function dockPanel(w = ctl) {
   try { panel = w && w.document.getElementById("panel"); } catch (_) {}
   if (panel) document.body.append(document.adoptNode(panel));
   if (w !== ctl) return;
-  ctl = null;
+  ctl = null; placePanel();
   body.classList.remove("remote");
   drawMini();
 }
@@ -1058,6 +1061,48 @@ document.querySelectorAll(".fs").forEach((b) => (b.onclick = toggleFs));
 $("showPanel").onclick = () => (ctl && !ctl.closed ? ctl.focus() : $("panel").classList.remove("hidden"));
 $("hidePanel").onclick = () => $("panel").classList.add("hidden");
 
+// The panel can be dragged by the grips at the top and bottom of the icon rail, so it can sit
+// over a part of the table that isn't being cut. Kept as fractions of the window, so it lands
+// in the same place after a resize or on another screen. The flyout opens on whichever side of
+// the rail has more room; on the right half it grows leftwards, keeping the rail where it was put.
+let panelPos = store.get("panelPos", null);
+function placePanel() {
+  const p = $("panel"), rail = p.querySelector(".rail");
+  if (!rail) return;
+  if (ctl || !panelPos || p.classList.contains("photo-mode")) {   // the control window and the photo view lay it out themselves
+    ["--px", "--py", "--pr", "--room"].forEach((k) => p.style.removeProperty(k)); p.classList.remove("right");
+    return;
+  }
+  const W = innerWidth, H = innerHeight, rw = rail.offsetWidth, rh = rail.scrollHeight, m = 6;
+  const x = Math.min(Math.max(m, panelPos.fx * W), W - rw - m);
+  const y = Math.min(Math.max(m, panelPos.fy * H), Math.max(m, H - rh - m));
+  const right = x + rw / 2 > W / 2;
+  p.classList.toggle("right", right);
+  p.style.setProperty("--py", y + "px");
+  if (right) { p.style.setProperty("--pr", (W - x - rw) + "px"); p.style.removeProperty("--px"); }
+  else { p.style.setProperty("--px", x + "px"); p.style.removeProperty("--pr"); }
+  p.style.setProperty("--room", Math.max(160, (right ? x : W - x - rw) - 6 - m) + "px");
+}
+document.querySelectorAll("#panel .grip").forEach((g) => g.addEventListener("pointerdown", (e) => {
+  e.preventDefault(); e.stopPropagation();
+  const p = $("panel"), r = p.querySelector(".rail").getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
+  try { g.setPointerCapture(e.pointerId); } catch (_) {}
+  p.classList.add("moving");
+  const move = (ev) => { panelPos = { fx: (ev.clientX - ox) / innerWidth, fy: (ev.clientY - oy) / innerHeight }; placePanel(); };
+  const up = () => {
+    g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+    p.classList.remove("moving");
+    if (panelPos) {   // store where it actually is, after clamping
+      const q = p.querySelector(".rail").getBoundingClientRect();
+      panelPos = { fx: q.left / innerWidth, fy: q.top / innerHeight }; store.set("panelPos", panelPos);
+    }
+  };
+  g.addEventListener("pointermove", move); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+}));
+// a double-click on a grip puts the panel back in its corner
+document.querySelectorAll("#panel .grip").forEach((g) => g.addEventListener("dblclick", () => { panelPos = null; store.set("panelPos", null); placePanel(); }));
+placePanel();
+
 /* ================= icon rail and flyouts ================= */
 // One flyout open at a time, remembered per mode. Listeners sit on #panel itself so they
 // move with it into the control window; page classes (calibrating, has-pdf) decide what fits.
@@ -1090,6 +1135,7 @@ $("panel").addEventListener("click", (e) => {
 new MutationObserver(renderFly).observe(body, { attributes: true, attributeFilter: ["class"] });
 renderFly();
 addEventListener("resize", () => {
+  placePanel();
   if (PH.img) drawPhoto();
   if (S.H && !S.edit) setCorners(active().corners);   // lens map and homography follow the window size
   placeWarning();
