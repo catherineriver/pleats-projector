@@ -470,10 +470,12 @@
     <section class="fly page-only" data-fly="erase">
       <fieldset class="page-only">
         <legend>Hide cut pieces</legend>
-        <div class="row"><button class="btn" id="eraseBtn" title="Hide (X)">✂ Hide an area</button>
-          <button class="btn small" id="eraseUndo">Undo</button>
+        <div class="row"><button class="btn" id="lineDelBtn" title="Remove lines (D)">⌫ Remove a line</button>
+          <button class="btn" id="eraseBtn" title="Hide an area (X)">✂ Hide an area</button></div>
+        <div class="row"><button class="btn small" id="eraseUndo">Undo</button>
           <button class="btn small" id="eraseClear">Show all</button></div>
-        <p class="hint">Draw around a piece you've already cut: it disappears from the table. Saved with the pattern. <kbd>Esc</kbd> done.</p>
+        <p class="hint"><b>Remove a line</b>: tap a line and the whole line goes. How much counts as one line depends on the PDF.
+          <b>Hide an area</b>: draw around a piece you've cut. Saved with the pattern. <kbd>Esc</kbd> done.</p>
       </fieldset>
     </section>
     <section class="fly page-only" data-fly="overview">
@@ -519,7 +521,7 @@
       <h1>Pleats Projector</h1>
   <p class="sub">Sewing patterns at 1:1 · works offline · nothing is uploaded</p>
   <p class="hint ctl-only" style="margin-top:12px">Full screen: double-click the projector window, or press its full-screen key.</p>
-  <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate (<kbd>Shift</kbd> 1°) · <kbd>X</kbd> hide cut pieces · <kbd>F</kbd> mirror · <kbd>M</kbd> measure</p>
+  <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate (<kbd>Shift</kbd> 1°) · <kbd>D</kbd> remove a line · <kbd>X</kbd> hide an area · <kbd>F</kbd> mirror · <kbd>M</kbd> measure</p>
   <p class="hint" id="support">Free and open source. Saved you an evening of taping? <a href="https://ko-fi.com/L8X32BN47L" target="_blank" rel="noopener">☕ Support on Ko-fi</a></p>
     </section>
   </div>
