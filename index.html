@@ -81,6 +81,38 @@
   body:not(.calibrating) .handle { display: none; }
   body.remote #showPanel { opacity: .12; }
   .ctl-only { display: none; }
+
+  /* arrange pages: the whole join, full screen */
+  #arrange { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto 1fr auto;
+    background: var(--page); color: var(--text); font-size: 13px; }
+  #arrange[hidden] { display: none; }
+  #arrange header { display: flex; align-items: center; gap: 12px; padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+  #arrange header h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  #arrange header .meta { flex: 1; min-width: 0; }
+  #arrange header small { display: block; color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #arInfo { color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+  #arView { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: #0b0b0b; }
+  #arView.panning { cursor: grabbing; }
+  #arSheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #arSheet canvas { display: block; width: 100%; height: 100%; box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
+  #arOver { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  #arOver .tile { fill: none; stroke: #d8a13a; stroke-dasharray: 5 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  #arOver .badge { fill: #d8a13a; }
+  #arOver .num { fill: #1a1300; font: 600 11px ui-monospace, monospace; }
+  #arOver .empty { fill: rgba(216,161,58,.08); }
+  #arOver .ruler { fill: var(--muted); font: 10px ui-monospace, monospace; }
+  #arZoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  #arZoom .btn { width: 36px; height: 36px; padding: 0; }
+  #arrange footer { display: flex; gap: 18px; align-items: flex-end; overflow-x: auto; white-space: nowrap;
+    padding: 8px max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); border-top: 1px solid var(--line); }
+  #arrange footer .grp { display: flex; flex-direction: column; gap: 4px; }
+  #arrange footer .grp > span { color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+  #arrange footer .ctl { display: flex; align-items: center; gap: 4px; }
+  #arrange footer .val { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+  #arrange footer .btn { padding: 5px 9px; }
+  #arrange footer .btn.on { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
+  #arrange footer input[type=range] { width: 130px; }
+  #arPages { width: 76px; }
   #measure { overflow: visible; pointer-events: none; }
   #measure .m-line { stroke: #5fd8ff; stroke-width: 1; }
   #measure .m-end { fill: #5fd8ff; }
@@ -248,6 +280,37 @@
   </div>
 </div>
 
+
+<div id="arrange" hidden>
+  <header>
+    <div class="meta"><small id="arName"></small><h2>Put pages together</h2></div>
+    <span id="arInfo"></span>
+    <button class="btn" id="arCancel">Cancel</button>
+    <button class="btn primary" id="arDone">Done</button>
+  </header>
+  <div id="arView">
+    <div id="arSheet"><canvas id="arCanvas"></canvas><svg id="arOver"></svg></div>
+    <div id="arZoom">
+      <button class="btn" id="arIn" title="Zoom in" aria-label="Zoom in">+</button>
+      <button class="btn" id="arOut" title="Zoom out" aria-label="Zoom out">−</button>
+      <button class="btn" id="arFit" title="Fit" aria-label="Fit the whole sheet">⤢</button>
+    </div>
+  </div>
+  <footer>
+    <label class="grp"><span>Pages</span><input id="arPages" class="text" spellcheck="false" placeholder="1-44"></label>
+    <div class="grp"><span>Columns</span><div class="ctl"><button class="btn" data-ar="cols:-1">−</button><b class="val" id="arCols"></b><button class="btn" data-ar="cols:1">+</button></div></div>
+    <div class="grp"><span>Rows</span><div class="ctl"><button class="btn" data-ar="rows:-1">−</button><b class="val" id="arRows"></b><button class="btn" data-ar="rows:1">+</button></div></div>
+    <div class="grp"><span>Empty spots first</span><div class="ctl"><button class="btn" data-ar="blank:-1">−</button><b class="val" id="arBlank"></b><button class="btn" data-ar="blank:1">+</button></div></div>
+    <div class="grp"><span>Turn pages</span><div class="ctl"><button class="btn" id="arTurn">⟳ 0°</button></div></div>
+    <div class="grp"><span>Order</span><div class="ctl">
+      <button class="btn" id="arOrder"></button>
+      <button class="btn" id="arRevCols">Reverse columns</button>
+      <button class="btn" id="arRevRows">Reverse rows</button></div></div>
+    <div class="grp"><span>Trim each edge</span><div class="ctl"><button class="btn" data-ar="trim:-0.5">−</button><b class="val" id="arTrim"></b><button class="btn" data-ar="trim:0.5">+</button></div></div>
+    <div class="grp"><span>Side to side</span><div class="ctl"><button class="btn" data-ar="gapX:-0.5">−</button><input type="range" id="arGapX" min="-40" max="20" step="0.5" aria-label="Side to side, mm"><button class="btn" data-ar="gapX:0.5">+</button><b class="val" id="arGapXv"></b></div></div>
+    <div class="grp"><span>Up and down</span><div class="ctl"><button class="btn" data-ar="gapY:-0.5">−</button><input type="range" id="arGapY" min="-40" max="20" step="0.5" aria-label="Up and down, mm"><button class="btn" data-ar="gapY:0.5">+</button><b class="val" id="arGapYv"></b></div></div>
+  </footer>
+</div>
 <!-- lens correction filter for #stage (see applyLens) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <filter id="lens" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
@@ -427,6 +490,7 @@
           <input id="trim_l" type="number" min="0" step="0.5" aria-label="Trim left" title="left"></div>
         <div class="row"><label class="hint" style="margin:0;width:62px" for="stOverlap">Overlap, mm</label>
           <input id="stOverlap" type="number" min="0" step="0.5"></div>
+        <div class="row"><button class="btn" id="arOpen">⊞ Arrange pages…</button></div>
         <p class="hint">Raise the trim until lines meet across the joins. If the pattern says to overlap pages, trim the outer margin and set the overlap instead. Use 0 or x in Pages for an empty spot, e.g. <code>1-3, x, 4-6</code>.</p>
       </fieldset>
     </section>

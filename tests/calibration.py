@@ -48,6 +48,14 @@ checks = [
     ("order switch: saved and re-rendered", step(setv + f"set('stOverlap', 0); set('stCols', 1); {wait(2500)} const a = [Math.round(S.pat.w), Math.round(S.pat.h)];"
         f"set('stCols', 2); $('stOrder').value = 'cols'; $('stOrder').dispatchEvent(new Event('change')); {wait(2500)} return [a, [Math.round(S.pat.w), Math.round(S.pat.h)], S.stitch.order];"),
         [[210, 1188], [420, 594], "cols"]),
+    ("arrange: reverse columns and gaps, applied only on Done", step(
+        "const g = PP.render.tileGrid(4, 2, false, true, false); const rev = [0, 1, 2, 3].map((i) => g.at(i).join(''));"
+        "await A.arrangeOpen(); const was = S.stitch.cols; $('arRevCols').click(); A.AR.d.gapX = -10; A.AR.d.gapY = 0;"
+        "document.querySelector('[data-ar=\"cols:1\"]').click(); document.querySelector('[data-ar=\"blank:1\"]').click();"
+        "const before = [S.stitch.cols, !!S.stitch.revCols]; $('arCancel').click(); const kept = S.stitch.cols === was;"
+        "await A.arrangeOpen(); $('arRevCols').click(); A.AR.d.gapX = -10; A.AR.d.gapY = 0; $('arDone').click();"
+        f"{wait(2500)} return [rev, before[0] === was && !before[1], kept, S.stitch.revCols, Math.round(S.pat.w), Math.round(S.pat.h), document.getElementById('arrange').hidden];"),
+        [["10", "00", "11", "01"], True, True, True, 410, 594, True]),
     ("lens: seen <-> laid out round trip", step(setv + "A.startCalibrating(); set('lensK', 6); set('lensCy', 20); "
         "const q = [123, 456], r = A.visToLayout(A.layoutToVis(q)); return Math.hypot(r[0] - q[0], r[1] - q[1]) < 0.01;"), True),
     ("lens: mat corners show on the handles", step("const m = S.edit.unit === 'in' ? 25.4 : 10, w = S.edit.matW * m, h = S.edit.matH * m;"
