@@ -19,7 +19,9 @@ const S = {
   lines: {},          // measure lines per page / join: { key: [{a:[u,v], b:[u,v]}] } in unscaled pattern mm
   measuring: false,
   erase: {},          // hidden (already cut) areas per page / join: { key: [[[u,v], ...], ...] } in pattern mm
-  erasing: false,
+  erasing: false,     // false | "area" | "line"
+  gone: [],           // keys of removed PDF lines (render.js), for the whole pattern, in the order removed
+  strokes: [],        // the last render's paths, for clicking on a line
   view: { mode: "dark", color: "#ffe66d", weight: 0, grid: false, check: true },
   sel: -1, blank: false, warnDismissed: false,
 };
@@ -706,14 +708,63 @@ function drawErase(live) {
   const shapes = S.pdf ? curErase() : [];
   eraseSvg.replaceChildren(...shapes.concat(live ? [live] : []).map((pts) =>
     svgEl("polygon", { points: pts.map((q) => q.join(",")).join(" "), fill: eraseFill(), class: pts === live ? "live" : "" })));
-  if ($("eraseUndo")) $("eraseUndo").disabled = $("eraseClear").disabled = !shapes.length;
+  syncEraseButtons();
 }
-function setErasing(on) {
-  if (on) setMeasuring(false);
-  S.erasing = on;
-  body.classList.toggle("erasing", on);
-  const b = $("eraseBtn"); if (b) b.classList.toggle("primary", on);
-  if (on) showFly("erase");
+// what = "area" (draw around), "line" (tap a line), or false
+function setErasing(what) {
+  if (what) setMeasuring(false);
+  S.erasing = what || false;
+  body.classList.toggle("erasing", !!what);
+  const a = $("eraseBtn"), l = $("lineDelBtn");
+  if (a) a.classList.toggle("primary", what === "area");
+  if (l) l.classList.toggle("primary", what === "line");
+  if (what) showFly("erase");
+}
+const undoStack = [];     // "area" | "line", this session; Undo takes back the last one
+function syncEraseButtons() {
+  if (!$("eraseUndo")) return;
+  const any = (S.pdf && curErase().length) || S.gone.length;
+  $("eraseUndo").disabled = $("eraseClear").disabled = !any;
+}
+function undoErase() {
+  let kind = undoStack.pop();
+  if (!kind) kind = S.gone.length ? "line" : "area";
+  if (kind === "line") { if (S.gone.pop()) renderPage(); }
+  else curErase().pop();
+  drawErase(); drawMini(); saveState();
+}
+function showAllErased() {
+  S.erase[lineKey()] = []; undoStack.length = 0;
+  const had = S.gone.length; S.gone = [];
+  if (had) renderPage();
+  drawErase(); drawMini(); saveState();
+}
+// The PDF line nearest the pointer, within about 14 screen px (a fingertip on the mirrored phone)
+const segDist = (p, a, b) => {
+  const vx = b[0] - a[0], vy = b[1] - a[1], L = vx * vx + vy * vy;
+  const t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - t * vx, p[1] - a[1] - t * vy);
+};
+function lineAt(x, y, px = 14) {
+  const P = matToPat(screenToMat(x, y)), Q = matToPat(screenToMat(x + 1, y));
+  let best = px * (Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 0.1), hit = null;
+  for (const tile of S.strokes) {
+    const p = [P[0] - tile.dx, P[1] - tile.dy];
+    if (tile.clip) { const [cx, cy, cw, ch] = tile.clip; if (P[0] < cx || P[1] < cy || P[0] > cx + cw || P[1] > cy + ch) continue; }
+    for (const s of tile) for (const raw of s.path) {
+      const poly = (s.flat = s.flat || new Map()).get(raw) || s.flat.set(raw, render.flattenPath(raw)).get(raw);
+      if (!poly.length) continue;
+      if (poly.length === 1 && segDist(p, poly[0], poly[0]) < best) { best = segDist(p, poly[0], poly[0]); hit = s.key; }
+      for (let i = 1; i < poly.length; i++) { const d = segDist(p, poly[i - 1], poly[i]); if (d <= best) { best = d; hit = s.key; } }
+    }
+  }
+  return hit;
+}
+function lineDelPointer(e) {
+  const key = lineAt(e.clientX, e.clientY);
+  if (!key || S.gone.includes(key)) { status("No line there: tap right on a line"); return; }
+  S.gone.push(key); undoStack.push("line");
+  renderPage(); syncEraseButtons(); saveState();
 }
 function erasePointer(e) {
   const st = $("stage"), toPat = (ev) => matToPat(screenToMat(ev.clientX, ev.clientY));
@@ -724,7 +775,7 @@ function erasePointer(e) {
     st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.removeEventListener("pointercancel", up);
     // a tap or a scribble with no area is not a shape
     let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; }
-    if (pts.length > 2 && Math.abs(a) / 2 * (S.pat.scale || 1) ** 2 > 25) curErase().push(pts.map(([u, v]) => [+u.toFixed(1), +v.toFixed(1)]));
+    if (pts.length > 2 && Math.abs(a) / 2 * (S.pat.scale || 1) ** 2 > 25) undoStack.push("area"), curErase().push(pts.map(([u, v]) => [+u.toFixed(1), +v.toFixed(1)]));
     drawErase(); drawMini(); saveState();
   };
   st.addEventListener("pointermove", move); st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
@@ -739,7 +790,7 @@ async function openPdf(file) {
     const buf = await file.arrayBuffer();
     const id = projects.idFor(file), saved = await projects.get(id);
     S.projectId = null;                       // no saving until the new state is applied
-    S.pat.scale = 1; S.lines = {}; S.erase = {}; setMeasuring(false); setErasing(false); listSig = "";
+    S.pat.scale = 1; S.lines = {}; S.erase = {}; S.gone = []; undoStack.length = 0; setMeasuring(false); setErasing(false); listSig = "";
     S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
     const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
@@ -764,6 +815,7 @@ async function openPdf(file) {
       S.restorePat = st.pat || null;
       S.lines = st.lines || {};
       S.erase = st.erase || {};
+      S.gone = st.gone || [];
     }
     syncStitchInputs();
     buildLayers(st && st.layers);
@@ -821,7 +873,7 @@ function saveState() {        // debounced: dragging calls this many times a sec
     const layers = {};
     for (const g of S.layerGroups) layers[g.name] = g.ids.some((id) => groups[id].visible);
     const { x, y, rot, flip, scale } = S.pat;
-    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines, erase: S.erase });
+    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines, erase: S.erase, gone: S.gone });
   }, 400);
 }
 async function refreshRecent() {
@@ -869,7 +921,7 @@ async function doRender() {
   const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25 * (S.pat.scale || 1);
   if (current) current.task.cancel();
   status("Rendering…");
-  const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null };
+  const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null, hide: new Set(S.gone) };
   const st = S.stitch;
   const r = current = st
     ? await render.renderStitched(S.pdf, parsePages(st.pages, S.pdf.numPages), Math.max(1, st.cols | 0), st.trim, opts, st.overlap || 0, st.order === "cols")
@@ -877,6 +929,7 @@ async function doRender() {
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
   $("pattern").replaceChildren(r.canvas, eraseSvg);
+  S.strokes = r.strokes;
   makeThumb(r.canvas);
   const first = S.pat.w === 0;
   S.pat.w = r.wMM; S.pat.h = r.hMM;
@@ -981,6 +1034,7 @@ function gestStart() {
 }
 $("stage").addEventListener("pointerdown", (e) => {
   if (S.edit || !S.pdf) return;
+  if (S.erasing === "line") { lineDelPointer(e); return; }
   if (S.erasing) { erasePointer(e); return; }
   if (S.measuring) { measurePointer(e); return; }
   const st = $("stage");
@@ -1289,9 +1343,10 @@ $("rotM1").onclick = () => setRot(S.pat.rot - 1);
 $("rotP1").onclick = () => setRot(S.pat.rot + 1);
 $("rotP5").onclick = () => setRot(S.pat.rot + 5);
 $("rotDeg").onchange = (e) => setRot(parseFloat(e.target.value));
-$("eraseBtn").onclick = () => setErasing(!S.erasing);
-$("eraseUndo").onclick = () => { curErase().pop(); drawErase(); drawMini(); saveState(); };
-$("eraseClear").onclick = () => { S.erase[lineKey()] = []; drawErase(); drawMini(); saveState(); };
+$("eraseBtn").onclick = () => setErasing(S.erasing === "area" ? false : "area");
+$("lineDelBtn").onclick = () => setErasing(S.erasing === "line" ? false : "line");
+$("eraseUndo").onclick = undoErase;
+$("eraseClear").onclick = showAllErased;
 $("flipH").onclick = () => { S.pat.flip = !S.pat.flip; updatePattern(); };
 $("center").onclick = resetPosition;
 $("mode").onchange = (e) => { S.view.mode = e.target.value; applyView(); renderPage(); };
@@ -1339,7 +1394,8 @@ function onKey(e) {
   else if (k === "q" || k === "Q") $("rotL").click();
   if ((k === "e" || k === "E") && e.shiftKey) setRot(S.pat.rot + 1);
   else if (k === "e" || k === "E") $("rotR").click();
-  if ((k === "x" || k === "X") && S.pdf) setErasing(!S.erasing);
+  if ((k === "x" || k === "X") && S.pdf) setErasing(S.erasing === "area" ? false : "area");
+  if ((k === "d" || k === "D") && S.pdf) setErasing(S.erasing === "line" ? false : "line");
   if (k === "Escape" && S.erasing) setErasing(false);
   if (k === "f" || k === "F") $("flipH").click();
   if ((k === "m" || k === "M") && S.pdf) { setErasing(false); setMeasuring(!S.measuring); }
@@ -1359,5 +1415,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { S, PH, setRot, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();
