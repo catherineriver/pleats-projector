@@ -37,10 +37,17 @@ checks = [
     ("join with no overlap", step(f"const b = Uint8Array.from(atob('{tiles}'), c => c.charCodeAt(0)); await A.openPdf(new File([b], 'tiles.pdf')); {wait(2500)}"
         "return [Math.round(S.pat.w), Math.round(S.pat.h)];"), [420, 594]),
     ("overlap 15 mm shrinks the sheet", step(setv + f"set('stOverlap', 15); {wait(2500)} return [Math.round(S.pat.w), Math.round(S.pat.h), S.stitch.overlap];"), [405, 579, 15]),
+    ("join order: row by row vs column by column", step(
+        "const g = PP.render.tileGrid, pos = (o) => [0, 1, 2, 3, 4, 5].map((i) => o.at(i).join(''));"
+        "return [pos(g(6, 2, false)), pos(g(6, 2, true)), g(5, 3, true).cols];"),
+        [["00", "10", "01", "11", "02", "12"], ["00", "01", "02", "10", "11", "12"], 3]),
     ("page 1's corner mark under page 2's overlap survives", step(
         "const c = document.querySelector('#pattern canvas'), q = c.width / S.pat.w, g = c.getContext('2d');"
         "const d = g.getImageData(Math.round(199 * q), Math.round(9 * q), Math.round(2 * q), Math.round(2 * q)).data;"
         "let min = 255; for (let i = 0; i < d.length; i += 4) min = Math.min(min, d[i]); return min < 128;"), True),
+    ("order switch: saved and re-rendered", step(setv + f"set('stOverlap', 0); set('stCols', 1); {wait(2500)} const a = [Math.round(S.pat.w), Math.round(S.pat.h)];"
+        f"set('stCols', 2); $('stOrder').value = 'cols'; $('stOrder').dispatchEvent(new Event('change')); {wait(2500)} return [a, [Math.round(S.pat.w), Math.round(S.pat.h)], S.stitch.order];"),
+        [[210, 1188], [420, 594], "cols"]),
     ("lens: seen <-> laid out round trip", step(setv + "A.startCalibrating(); set('lensK', 6); set('lensCy', 20); "
         "const q = [123, 456], r = A.visToLayout(A.layoutToVis(q)); return Math.hypot(r[0] - q[0], r[1] - q[1]) < 0.01;"), True),
     ("lens: mat corners show on the handles", step("const m = S.edit.unit === 'in' ? 25.4 : 10, w = S.edit.matW * m, h = S.edit.matH * m;"

@@ -816,7 +816,7 @@ async function doRender() {
   const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null };
   const st = S.stitch;
   const r = current = st
-    ? await render.renderStitched(S.pdf, parsePages(st.pages, S.pdf.numPages), Math.max(1, st.cols | 0), st.trim, opts, st.overlap || 0)
+    ? await render.renderStitched(S.pdf, parsePages(st.pages, S.pdf.numPages), Math.max(1, st.cols | 0), st.trim, opts, st.overlap || 0, st.order === "cols")
     : await render.renderPage(page, opts);
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
@@ -856,6 +856,7 @@ function syncStitchInputs() {
   if (!S.stitch) return;
   const st = S.stitch;
   $("stPages").value = st.pages; $("stCols").value = st.cols;
+  $("stOrder").value = st.order || "rows";
   for (const k of ["t", "r", "b", "l"]) $("trim_" + k).value = st.trim[k];
   $("stOverlap").value = st.overlap || 0;
 }
@@ -863,6 +864,7 @@ function readStitch() {
   const st = S.stitch;
   st.pages = $("stPages").value;
   st.cols = Math.max(1, parseInt($("stCols").value, 10) || 1);
+  st.order = $("stOrder").value;
   for (const k of ["t", "r", "b", "l"]) st.trim[k] = Math.max(0, parseFloat($("trim_" + k).value) || 0);
   st.overlap = Math.max(0, parseFloat($("stOverlap").value) || 0);
   if ($("trimSame").checked) {
@@ -1184,6 +1186,7 @@ $("page").onchange = (e) => {
 };
 ["stPages", "stCols", "stOverlap", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
 $("trimSame").onchange = readStitch;
+$("stOrder").onchange = readStitch;
 $("allOn").onclick = () => setAllLayers(true);
 $("allOff").onclick = () => setAllLayers(false);
 $("rotL").onclick = () => { S.pat.rot -= 90; updatePattern(); };

@@ -93,11 +93,22 @@ PP.render = (() => {
   // first page's trimmed area, so pages with different margins still line up (PP #142).
   // overlap: mm each tile overlaps the one before it, for patterns printed with an
   // "overlap here" margin instead of a cut line (PP #179). Later pages are drawn on top.
-  async function renderStitched(pdf, pages, cols, trim, opts, overlap = 0) {
+  // Where tile i goes. Pages fill row by row, or column by column (byCol: 1 2 3 go down
+  // the first column). In column order the count still sets the columns; empty ones are dropped.
+  function tileGrid(n, cols, byCol) {
+    cols = Math.max(1, Math.min(cols, n));
+    const rows = Math.ceil(n / cols);
+    if (byCol) cols = Math.ceil(n / rows);
+    const at = (i) => (byCol ? [Math.floor(i / rows), i % rows] : [i % cols, Math.floor(i / cols)]);
+    return { cols, rows, at };
+  }
+
+  async function renderStitched(pdf, pages, cols, trim, opts, overlap = 0, byCol = false) {
     const first = await pdf.getPage(pages.find((n) => n > 0) || 1);
     const size = pageMM(first);
     const cw = Math.max(1, size.w - trim.l - trim.r), ch = Math.max(1, size.h - trim.t - trim.b);
-    const rows = Math.ceil(pages.length / cols);
+    const grid = tileGrid(pages.length, cols, byCol), rows = grid.rows;
+    cols = grid.cols;
     const ov = Math.min(overlap, cw - 1, ch - 1);
     const sx = cw - ov, sy = ch - ov;                  // step between tiles
     const wMM = sx * (cols - 1) + cw, hMM = sy * (rows - 1) + ch;
@@ -117,7 +128,7 @@ PP.render = (() => {
         const p = drawPage(page, q, opts);
         inner = p.task;
         await p.task.promise;
-        const col = i % cols, row = Math.floor(i / cols);
+        const [col, row] = grid.at(i);
         // On paper colours, multiply: a later page's blank margin must not paint over lines in the overlap
         ctx.globalCompositeOperation = opts.color ? "source-over" : "multiply";
         ctx.drawImage(p.canvas, trim.l * q, trim.t * q, cw * q, ch * q, col * sx * q, row * sy * q, cw * q, ch * q);
@@ -127,5 +138,5 @@ PP.render = (() => {
     return { canvas, wMM, hMM, task, done };
   }
 
-  return { renderPage, renderStitched, pageMM, PT_MM };
+  return { renderPage, renderStitched, tileGrid, pageMM, PT_MM };
 })();
