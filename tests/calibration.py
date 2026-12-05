@@ -26,6 +26,13 @@ checks = [
         "$('presetUse').click(); const back = S.edit.corners[0][0] === S.cal.corners[0][0]; A.saveCalibration(); return back;"), True),
     ("A4 sheet: size set, corners in its shape", step("A.startCalibrating(); $('a4Tall').click(); const c = S.edit.corners, w = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]), h = Math.hypot(c[3][0] - c[0][0], c[3][1] - c[0][1]);"
         "const r = [S.edit.unit, S.edit.matW, S.edit.matH, Math.abs(h / w - 29.7 / 21) < 0.01]; $('cancelCal').click(); return r;"), ["cm", 21, 29.7, True]),
+    ("panel dragged to the right: flyout opens on its left, place kept", step(
+        "const g = document.querySelector('#panel .grip'), r = g.getBoundingClientRect(), ev = (t, x, y) => g.dispatchEvent(new PointerEvent(t, { bubbles: true, clientX: x, clientY: y, pointerId: 1 }));"
+        "ev('pointerdown', r.left + 10, r.top + 5); ev('pointermove', innerWidth - 40, 200); ev('pointerup', innerWidth - 40, 200);"
+        "const p = $('panel'), q = p.querySelector('.rail').getBoundingClientRect(), saved = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.endsWith('panelPos'))));"
+        "const out = [p.classList.contains('right'), q.right <= innerWidth, saved.fx > 0.5];"
+        "g.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return [...out, p.classList.contains('right'), p.querySelector('.rail').getBoundingClientRect().left < 20];"),
+        [True, True, True, False, True]),
     ("delete it", step("A.startCalibrating(); $('presetDel').click(); const n = $('presetSel').options.length; A.saveCalibration(); return n;"), 0),
     ("join with no overlap", step(f"const b = Uint8Array.from(atob('{tiles}'), c => c.charCodeAt(0)); await A.openPdf(new File([b], 'tiles.pdf')); {wait(2500)}"
         "return [Math.round(S.pat.w), Math.round(S.pat.h)];"), [420, 594]),
