@@ -18,6 +18,8 @@ const S = {
   pat: { w: 0, h: 0, x: 0, y: 0, rot: 0, flip: false, scale: 1 },
   lines: {},          // measure lines per page / join: { key: [{a:[u,v], b:[u,v]}] } in unscaled pattern mm
   measuring: false,
+  erase: {},          // hidden (already cut) areas per page / join: { key: [[[u,v], ...], ...] } in pattern mm
+  erasing: false,
   view: { mode: "dark", color: "#ffe66d", weight: 0, grid: false, check: true },
   sel: -1, blank: false, warnDismissed: false,
 };
@@ -530,10 +532,26 @@ function updatePattern() {
   const p = S.pat, cx = p.w / 2, cy = p.h / 2, s = p.scale || 1;
   $("pattern").style.transform =
     `translate(${p.x}px, ${p.y}px) translate(${cx}px, ${cy}px) rotate(${p.rot}deg) scale(${p.flip ? -s : s}, ${s}) translate(${-cx}px, ${-cy}px)`;
-  syncScaleInput();
-  drawMeasure();
+  syncScaleInput(); syncRotInput();
+  drawMeasure(); drawErase();
   drawMini();
   saveState();
+}
+// Free rotation about the middle of the mat: the pattern point there stays put, so a piece
+// moved to the middle turns in place instead of swinging off the table.
+function setRot(deg, pivot) {
+  if (!isFinite(deg) || !S.pat.w) return;
+  if (!pivot) { const { w, h } = matMM(); pivot = [w / 2, h / 2]; }
+  const u = matToPat(pivot);
+  S.pat.rot = deg;
+  const m = patToMat(u);
+  S.pat.x += pivot[0] - m[0]; S.pat.y += pivot[1] - m[1];
+  updatePattern();
+}
+const normDeg = (d) => { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; };
+function syncRotInput() {
+  const el = $("rotDeg");
+  if (el && el.ownerDocument.activeElement !== el) el.value = +normDeg(S.pat.rot).toFixed(1);
 }
 function resetPosition() {     // position, rotation and mirror (PP #409)
   const { w, h } = matMM();
@@ -675,6 +693,43 @@ function measurePointer(e) {
   st.addEventListener("pointermove", move); st.addEventListener("pointerup", up);
 }
 
+/* ================= hide cut pieces ================= */
+// Draw around a piece that's already cut: the area is covered in the paper colour, so the
+// table shows only what's left. Shapes live in pattern mm like the measure lines.
+const curErase = () => (S.erase[lineKey()] = S.erase[lineKey()] || []);
+const eraseFill = () => (S.view.mode === "one" ? "#000" : "#fff");   // white turns black under the dark-mode invert
+const eraseSvg = svgEl("svg", { id: "erase" });
+function drawErase(live) {
+  const p = S.pat;
+  eraseSvg.setAttribute("width", p.w); eraseSvg.setAttribute("height", p.h);
+  eraseSvg.setAttribute("viewBox", `0 0 ${p.w || 1} ${p.h || 1}`);
+  const shapes = S.pdf ? curErase() : [];
+  eraseSvg.replaceChildren(...shapes.concat(live ? [live] : []).map((pts) =>
+    svgEl("polygon", { points: pts.map((q) => q.join(",")).join(" "), fill: eraseFill(), class: pts === live ? "live" : "" })));
+  if ($("eraseUndo")) $("eraseUndo").disabled = $("eraseClear").disabled = !shapes.length;
+}
+function setErasing(on) {
+  if (on) setMeasuring(false);
+  S.erasing = on;
+  body.classList.toggle("erasing", on);
+  const b = $("eraseBtn"); if (b) b.classList.toggle("primary", on);
+  if (on) showFly("erase");
+}
+function erasePointer(e) {
+  const st = $("stage"), toPat = (ev) => matToPat(screenToMat(ev.clientX, ev.clientY));
+  const pts = [toPat(e)];
+  try { st.setPointerCapture(e.pointerId); } catch (_) {}
+  const move = (ev) => { pts.push(toPat(ev)); drawErase(pts); };
+  const up = () => {
+    st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.removeEventListener("pointercancel", up);
+    // a tap or a scribble with no area is not a shape
+    let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; }
+    if (pts.length > 2 && Math.abs(a) / 2 * (S.pat.scale || 1) ** 2 > 25) curErase().push(pts.map(([u, v]) => [+u.toFixed(1), +v.toFixed(1)]));
+    drawErase(); drawMini(); saveState();
+  };
+  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+}
+
 /* ================= PDF ================= */
 const workerReady = PP.workerReady || Promise.resolve();
 async function openPdf(file) {
@@ -684,7 +739,7 @@ async function openPdf(file) {
     const buf = await file.arrayBuffer();
     const id = projects.idFor(file), saved = await projects.get(id);
     S.projectId = null;                       // no saving until the new state is applied
-    S.pat.scale = 1; S.lines = {}; setMeasuring(false); listSig = "";
+    S.pat.scale = 1; S.lines = {}; S.erase = {}; setMeasuring(false); setErasing(false); listSig = "";
     S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
     const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
@@ -708,6 +763,7 @@ async function openPdf(file) {
       sel.value = S.stitch ? "stitch" : S.pageNum;
       S.restorePat = st.pat || null;
       S.lines = st.lines || {};
+      S.erase = st.erase || {};
     }
     syncStitchInputs();
     buildLayers(st && st.layers);
@@ -765,7 +821,7 @@ function saveState() {        // debounced: dragging calls this many times a sec
     const layers = {};
     for (const g of S.layerGroups) layers[g.name] = g.ids.some((id) => groups[id].visible);
     const { x, y, rot, flip, scale } = S.pat;
-    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines });
+    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines, erase: S.erase });
   }, 400);
 }
 async function refreshRecent() {
@@ -820,7 +876,7 @@ async function doRender() {
     : await render.renderPage(page, opts);
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
-  $("pattern").replaceChildren(r.canvas);
+  $("pattern").replaceChildren(r.canvas, eraseSvg);
   makeThumb(r.canvas);
   const first = S.pat.w === 0;
   S.pat.w = r.wMM; S.pat.h = r.hMM;
@@ -883,6 +939,7 @@ function applyView() {
   $("colorRow").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.c === v.color));
   store.set("view", v);
   if (active()) { drawGrid(); drawCheck(); drawMini(); }
+  drawErase();
 }
 
 /* ================= modes ================= */
@@ -908,19 +965,53 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && !S
 function setBlank(on) { S.blank = on; body.classList.toggle("blank", on); }
 
 /* ================= dragging the pattern ================= */
+// One finger moves it. Two fingers twist it: the angle between them turns the pattern and
+// their midpoint carries it, all in mat mm (the screen is keystoned). Never scales.
+const fingers = new Map();
+let gest = null;
+function gestStart() {
+  const pts = [...fingers.values()].map(([x, y]) => screenToMat(x, y));
+  gest = { pat: { ...S.pat }, pts };
+  if (pts.length > 1) {
+    const [a, b] = pts;
+    gest.mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    gest.ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    gest.u = matToPat(gest.mid, gest.pat);
+  }
+}
 $("stage").addEventListener("pointerdown", (e) => {
   if (S.edit || !S.pdf) return;
+  if (S.erasing) { erasePointer(e); return; }
   if (S.measuring) { measurePointer(e); return; }
-  const st = $("stage"); st.setPointerCapture(e.pointerId); st.classList.add("dragging");
-  const [mx0, my0] = screenToMat(e.clientX, e.clientY);
-  const x0 = S.pat.x, y0 = S.pat.y;
-  const move = (ev) => {
-    const [mx, my] = screenToMat(ev.clientX, ev.clientY);
-    S.pat.x = x0 + mx - mx0; S.pat.y = y0 + my - my0; updatePattern();
-  };
-  const up = () => { st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.classList.remove("dragging"); };
-  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up);
+  const st = $("stage");
+  try { st.setPointerCapture(e.pointerId); } catch (_) {}
+  st.classList.add("dragging");
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  gestStart();
 });
+$("stage").addEventListener("pointermove", (e) => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  const pts = [...fingers.values()].map(([x, y]) => screenToMat(x, y)), g0 = gest.pat;
+  if (pts.length === 1) {
+    S.pat.x = g0.x + pts[0][0] - gest.pts[0][0]; S.pat.y = g0.y + pts[0][1] - gest.pts[0][1];
+  } else {
+    const [a, b] = pts, mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let rot = g0.rot + (Math.atan2(b[1] - a[1], b[0] - a[0]) - gest.ang) * 180 / Math.PI;
+    const near = Math.round(rot / 90) * 90;
+    if (Math.abs(rot - near) < 2) rot = near;      // easy to get back to straight
+    Object.assign(S.pat, { x: g0.x, y: g0.y, rot });
+    const m = patToMat(gest.u);
+    S.pat.x += mid[0] - m[0]; S.pat.y += mid[1] - m[1];
+  }
+  updatePattern();
+});
+const fingerUp = (e) => {
+  if (!fingers.delete(e.pointerId)) return;
+  if (fingers.size) gestStart(); else $("stage").classList.remove("dragging");
+};
+$("stage").addEventListener("pointerup", fingerUp);
+$("stage").addEventListener("pointercancel", fingerUp);
 
 /* ================= overview: the mat and the pattern, small (PP #256, #379, #91) ================= */
 // Drawn from the same state as the projection, so it can't disagree after rotating.
@@ -969,6 +1060,8 @@ function drawMini() {
     g.translate(p.x + p.w / 2, p.y + p.h / 2); g.rotate(p.rot * Math.PI / 180); g.scale((p.flip ? -1 : 1) * (p.scale || 1), p.scale || 1);
     if (S.view.mode === "dark") g.filter = "invert(1) hue-rotate(180deg)";
     g.drawImage(thumb, -p.w / 2, -p.h / 2, p.w, p.h);
+    g.fillStyle = eraseFill();
+    for (const pts of curErase()) { g.beginPath(); pts.forEach(([u, v]) => g.lineTo(u - p.w / 2, v - p.h / 2)); g.fill(); }
     g.restore();
   }
   g.strokeStyle = "#ff3b6b"; g.lineWidth = 1.5; g.strokeRect(ox, oy, w * k, h * k);
@@ -1155,7 +1248,7 @@ function onDragEvent(e) {
 ["dragenter", "dragover", "dragleave", "drop"].forEach((t) => addEventListener(t, onDragEvent));
 $("popOut").onclick = openControlWindow;
 $("dock").onclick = () => { const w = ctl; dockPanel(w); if (w) w.close(); };
-$("stage").addEventListener("dblclick", () => { if (!S.edit && !S.measuring) toggleFs(); });   // full screen from the projector window itself
+$("stage").addEventListener("dblclick", () => { if (!S.edit && !S.measuring && !S.erasing) toggleFs(); });   // full screen from the projector window itself
 bindMini();
 $("lensK").oninput = $("lensCy").oninput = readLens;
 $("lensReset").onclick = () => { $("lensK").value = 0; $("lensCy").value = 50; readLens(); };
@@ -1175,7 +1268,7 @@ $("presetDel").onclick = deletePreset;
 refreshPresets();
 $("scale").onchange = (e) => setScale(parseFloat(e.target.value) / 100);
 $("scale100").onclick = () => setScale(1);
-$("measureBtn").onclick = () => setMeasuring(!S.measuring);
+$("measureBtn").onclick = () => { if (!S.measuring) setErasing(false); setMeasuring(!S.measuring); };
 $("clearLines").onclick = () => { S.lines[lineKey()] = []; listSig = ""; drawMeasure(); saveState(); };
 $("page").onchange = (e) => {
   if (e.target.value === "stitch") {
@@ -1191,6 +1284,14 @@ $("allOn").onclick = () => setAllLayers(true);
 $("allOff").onclick = () => setAllLayers(false);
 $("rotL").onclick = () => { S.pat.rot -= 90; updatePattern(); };
 $("rotR").onclick = () => { S.pat.rot += 90; updatePattern(); };
+$("rotM5").onclick = () => setRot(S.pat.rot - 5);
+$("rotM1").onclick = () => setRot(S.pat.rot - 1);
+$("rotP1").onclick = () => setRot(S.pat.rot + 1);
+$("rotP5").onclick = () => setRot(S.pat.rot + 5);
+$("rotDeg").onchange = (e) => setRot(parseFloat(e.target.value));
+$("eraseBtn").onclick = () => setErasing(!S.erasing);
+$("eraseUndo").onclick = () => { curErase().pop(); drawErase(); drawMini(); saveState(); };
+$("eraseClear").onclick = () => { S.erase[lineKey()] = []; drawErase(); drawMini(); saveState(); };
 $("flipH").onclick = () => { S.pat.flip = !S.pat.flip; updatePattern(); };
 $("center").onclick = resetPosition;
 $("mode").onchange = (e) => { S.view.mode = e.target.value; applyView(); renderPage(); };
@@ -1234,10 +1335,14 @@ function onKey(e) {
     if (k === "Escape" && S.cal) cancelCalibration();
     return;
   }
-  if (k === "q" || k === "Q") $("rotL").click();
-  if (k === "e" || k === "E") $("rotR").click();
+  if ((k === "q" || k === "Q") && e.shiftKey) setRot(S.pat.rot - 1);       // Shift: 1° steps
+  else if (k === "q" || k === "Q") $("rotL").click();
+  if ((k === "e" || k === "E") && e.shiftKey) setRot(S.pat.rot + 1);
+  else if (k === "e" || k === "E") $("rotR").click();
+  if ((k === "x" || k === "X") && S.pdf) setErasing(!S.erasing);
+  if (k === "Escape" && S.erasing) setErasing(false);
   if (k === "f" || k === "F") $("flipH").click();
-  if ((k === "m" || k === "M") && S.pdf) setMeasuring(!S.measuring);
+  if ((k === "m" || k === "M") && S.pdf) { setErasing(false); setMeasuring(!S.measuring); }
   if (k === "Escape" && S.measuring) setMeasuring(false);
 }
 
@@ -1254,5 +1359,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { S, PH, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { S, PH, setRot, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();
