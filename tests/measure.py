@@ -35,6 +35,28 @@ checks = [
     ("scale clamped", step("A.setScale(1000); const hi = S.pat.scale; A.setScale(1); return hi;"), 4),
     ("reopen restores lines and scale", step(f"A.setScale(1.25); {wait(700)} " + open_(tiles, "tiles.pdf") + "const other = S.pat.scale;"
         + open_(pdf, "square.pdf") + f"return [other, S.pat.scale, A.curLines().length, {r1}];"), [1, 1.25, 1, 123 * 1.25]),
+    # free rotation and the two-finger twist
+    ("free turn keeps the mat centre fixed", step("A.setScale(1); const m = S.cal.unit === 'in' ? 25.4 : 10, c = [S.cal.matW * m / 2, S.cal.matH * m / 2];"
+        "const u = A.matToPat(c), r0 = S.pat.rot; A.setRot(r0 + 7); const back = A.patToMat(u);"
+        "return [Math.hypot(back[0] - c[0], back[1] - c[1]) < 1e-6, S.pat.rot - r0, +document.getElementById('rotDeg').value === +(((r0 + 7) % 360 + 540) % 360 - 180).toFixed(1)];"), [True, 7, True]),
+    ("+5 button, Shift+E 1 degree", step("const r0 = S.pat.rot; document.getElementById('rotP5').click();"
+        "dispatchEvent(new KeyboardEvent('keydown', { key: 'E', shiftKey: true })); return S.pat.rot - r0;"), 6),
+    ("two fingers twist 30 degrees, no scaling", step("A.setRot(0); const st = document.getElementById('stage'), r = 80, cx = innerWidth / 2, cy = innerHeight / 2;"
+        "const ev = (t, id, a) => st.dispatchEvent(new PointerEvent(t, { clientX: cx + r * Math.cos(a), clientY: cy + r * Math.sin(a), pointerId: id, bubbles: true }));"
+        "ev('pointerdown', 1, Math.PI); ev('pointerdown', 2, 0); const s0 = S.pat.scale;"
+        "for (let i = 1; i <= 10; i++) { const a = i * Math.PI / 60; ev('pointermove', 2, a); ev('pointermove', 1, Math.PI + a); }"
+        "ev('pointerup', 2, Math.PI / 6); ev('pointerup', 1, Math.PI * 7 / 6); return [Math.abs(S.pat.rot) > 20 && Math.abs(S.pat.rot) < 40, S.pat.scale === s0];"), [True, True]),
+    # hiding cut pieces
+    ("draw around a piece: hidden", step("A.setRot(0); const H = (p) => { const m = A.patToMat(p); return PP.geo.apply(S.H, m[0], m[1]); };"
+        "const st = document.getElementById('stage'), ev = (t, p) => { const [x, y] = H(p); st.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 3, bubbles: true })); };"
+        "document.getElementById('eraseBtn').click(); ev('pointerdown', [30, 30]); for (const p of [[150, 30], [150, 150], [30, 150]]) ev('pointermove', p); ev('pointerup', [30, 150]);"
+        "ev('pointerdown', [10, 10]); ev('pointerup', [10, 10]);"     # a tap: no shape
+        "const n = A.S.erase[Object.keys(A.S.erase)[0]].length, poly = document.querySelectorAll('#pattern #erase polygon').length;"
+        "dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return [n, poly, S.erasing];"), [1, 1, False]),
+    ("hidden area survives a re-render and a reopen", step(f"await A.renderPage(); const a = document.querySelectorAll('#erase polygon').length; {wait(700)}"
+        + open_(tiles, "tiles.pdf") + "const other = document.querySelectorAll('#erase polygon').length;" + open_(pdf, "square.pdf")
+        + "return [a, other, document.querySelectorAll('#erase polygon').length];"), [1, 0, 1]),
+    ("undo shows it again", step("document.getElementById('eraseUndo').click(); return document.querySelectorAll('#erase polygon').length;"), 0),
 ]
 results = cdp.run((root / "index.html").as_uri(), [(n, e) for n, e, _ in checks])
 ok = True

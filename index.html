@@ -85,7 +85,11 @@
   #measure .m-line { stroke: #5fd8ff; stroke-width: 1; }
   #measure .m-end { fill: #5fd8ff; }
   #measure .m-label { fill: #5fd8ff; font: 9px sans-serif; paint-order: stroke; stroke: #000; stroke-width: 2.5px; }
-  body.measuring #stage { cursor: crosshair; }
+  body.measuring #stage, body.erasing #stage { cursor: crosshair; }
+  #erase { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  #erase .live { stroke: #888; stroke-width: 1; stroke-dasharray: 4 3; }
+  .rot-row { gap: 4px; flex-wrap: nowrap; }
+  .rot-row input[type=number] { width: 52px; }
   body.blank #measure { visibility: hidden; }
   .line-row input[type=number], .fix input[type=number] { width: 64px; }
   #mini { display: block; width: 100%; border-radius: 8px; cursor: grab; touch-action: none; }
@@ -292,6 +296,7 @@
       <button class="rb page-only" data-fly="layers" aria-expanded="false" aria-label="Layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/></svg><span>Layers</span></button>
       <button class="rb page-only" data-fly="position" aria-expanded="false" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><span>Move</span></button>
       <button class="rb page-only" data-fly="measure" aria-expanded="false" aria-label="Measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5L16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>Measure</span></button>
+      <button class="rb page-only" data-fly="erase" aria-expanded="false" aria-label="Hide cut pieces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h12M5.5 14.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 18H8.5l-3-3a.7.7 0 0 1 0-.5zM10 10l5 5"/></svg><span>Hide</span></button>
       <button class="rb page-only" data-fly="overview" aria-expanded="false" aria-label="Map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2.5 6 2.5 6-2.5v14.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 3.5v14.5M15 6v14.5"/></svg><span>Map</span></button>
       <button class="rb" data-fly="lines" aria-expanded="false" aria-label="Lines"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 17.5h16" stroke-width="3.2"/></svg><span>Lines</span></button>
       <button class="rb" data-fly="helpers" aria-expanded="false" aria-label="Helpers"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/><path d="M9 12.5l2 2 4-4.5M2.5 5h1.5M2.5 19h1.5M20 5h1.5M20 19h1.5"/></svg><span>Helpers</span></button>
@@ -439,12 +444,18 @@
           <button class="btn" id="rotR" title="Rotate right (E)">⟳ 90°</button>
           <button class="btn" id="flipH" title="Mirror (F)">⇋ Mirror</button>
         </div>
+        <div class="row rot-row">
+          <button class="btn small" id="rotM5" title="5° left">−5°</button>
+          <button class="btn small" id="rotM1" title="1° left (Shift+Q)">−1°</button>
+          <input id="rotDeg" type="number" step="1" aria-label="Angle in degrees">°
+          <button class="btn small" id="rotP1" title="1° right (Shift+E)">+1°</button>
+          <button class="btn small" id="rotP5" title="5° right">+5°</button></div>
         <div class="row"><button class="btn" id="center">Reset position</button></div>
         <div class="row"><span class="hint" style="margin:0">Scale</span>
           <input id="scale" type="number" min="10" max="400" step="0.1" aria-label="Scale in percent"> %
           <button class="btn small" id="scale100">100%</button></div>
         <p class="hint" id="scaleWarn" hidden style="color:var(--accent)">Pattern is not at 100%. The check square shows the calibration, not this scale.</p>
-        <p class="hint">Drag on the table or use the arrow keys: 1 mm (1/16″), <kbd>Shift</kbd> 10 mm (1/2″).</p>
+        <p class="hint">Drag on the table or use the arrow keys: 1 mm (1/16″), <kbd>Shift</kbd> 10 mm (1/2″). Twist with two fingers to turn it; fine turns go around the middle of the mat.</p>
       </fieldset>
     </section>
     <section class="fly page-only" data-fly="measure">
@@ -454,6 +465,15 @@
           <button class="btn small" id="clearLines">Clear</button></div>
         <p class="hint">Drag on the table to draw a line; drag an end to adjust. <kbd>Shift</kbd> 15° steps, <kbd>Esc</kbd> done. Type a length to set the line, or “Is really…” to fix the pattern's scale.</p>
         <div id="lines"></div>
+      </fieldset>
+    </section>
+    <section class="fly page-only" data-fly="erase">
+      <fieldset class="page-only">
+        <legend>Hide cut pieces</legend>
+        <div class="row"><button class="btn" id="eraseBtn" title="Hide (X)">✂ Hide an area</button>
+          <button class="btn small" id="eraseUndo">Undo</button>
+          <button class="btn small" id="eraseClear">Show all</button></div>
+        <p class="hint">Draw around a piece you've already cut: it disappears from the table. Saved with the pattern. <kbd>Esc</kbd> done.</p>
       </fieldset>
     </section>
     <section class="fly page-only" data-fly="overview">
@@ -499,7 +519,7 @@
       <h1>Pleats Projector</h1>
   <p class="sub">Sewing patterns at 1:1 · works offline · nothing is uploaded</p>
   <p class="hint ctl-only" style="margin-top:12px">Full screen: double-click the projector window, or press its full-screen key.</p>
-  <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate · <kbd>F</kbd> mirror · <kbd>M</kbd> measure</p>
+  <p class="hint" style="margin-top:12px"><kbd>H</kbd> hide panel · <kbd>B</kbd> blank screen · <kbd>Q</kbd>/<kbd>E</kbd> rotate (<kbd>Shift</kbd> 1°) · <kbd>X</kbd> hide cut pieces · <kbd>F</kbd> mirror · <kbd>M</kbd> measure</p>
   <p class="hint" id="support">Free and open source. Saved you an evening of taping? <a href="https://ko-fi.com/L8X32BN47L" target="_blank" rel="noopener">☕ Support on Ko-fi</a></p>
     </section>
   </div>
