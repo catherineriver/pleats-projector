@@ -57,6 +57,25 @@ checks = [
         + open_(tiles, "tiles.pdf") + "const other = document.querySelectorAll('#erase polygon').length;" + open_(pdf, "square.pdf")
         + "return [a, other, document.querySelectorAll('#erase polygon').length];"), [1, 0, 1]),
     ("undo shows it again", step("document.getElementById('eraseUndo').click(); return document.querySelectorAll('#erase polygon').length;"), 0),
+    # removing a whole PDF line by tapping it
+    ("tap the square's edge: that line is gone, Undo brings it back", step(
+        "const H = (p) => { const m = A.patToMat(p); return PP.geo.apply(S.H, m[0], m[1]); }, st = document.getElementById('stage');"
+        "const tap = (p) => { const [x, y] = H(p); for (const t of ['pointerdown', 'pointerup']) st.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 5, bubbles: true })); };"
+        "const keys = () => S.strokes.flatMap((t) => t.map((s) => s.key)), n0 = keys().length, [x, y] = H([90, 40]), k = A.lineAt(x, y);"
+        f"document.getElementById('lineDelBtn').click(); tap([90, 40]); {wait(1500)}"
+        "const gone = [S.gone.length, keys().includes(k), keys().length === n0 - 1];"
+        f"tap([90, 90]); {wait(300)} const missTap = S.gone.length;"      # inside the square, away from lines
+        f"document.getElementById('eraseUndo').click(); {wait(1500)} dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Escape' }}));"
+        "return [!!k, ...gone, missTap, S.gone.length, keys().includes(k), S.erasing];"),
+        [True, 1, False, True, 1, 0, True, False]),
+    ("removed line is the same at another zoom and after reopening", step(
+        "const H = (p) => { const m = A.patToMat(p); return PP.geo.apply(S.H, m[0], m[1]); }, [x, y] = H([90, 40]), k = A.lineAt(x, y);"
+        f"S.gone.push(k); A.setScale(1.7); await A.renderPage(); {wait(1500)} const at17 = S.strokes.flat().some((s) => s.key === k);"
+        f"A.setScale(1); {wait(700)}" + open_(tiles, "tiles.pdf") + open_(pdf, "square.pdf")
+        + "return [at17, S.gone.length, S.strokes.flat().some((s) => s.key === k)];"), [False, 1, False]),
+    ("joined pages: lines of page 2 are found", step(
+        "document.getElementById('eraseClear').click();" + open_(tiles, "tiles.pdf")
+        + "const keys = S.strokes.flatMap((t) => t.map((s) => s.key)); return [S.strokes.length, keys.some((k) => k.startsWith('2:'))];"), [4, True]),
 ]
 results = cdp.run((root / "index.html").as_uri(), [(n, e) for n, e, _ in checks])
 ok = True
