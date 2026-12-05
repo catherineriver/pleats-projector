@@ -29,17 +29,18 @@ PP.render = (() => {
   function patchContext(ctx, opts) {
     const proto = CanvasRenderingContext2D.prototype;
     const desc = (k) => Object.getOwnPropertyDescriptor(proto, k);
-    const lw = desc("lineWidth");
     if (opts.minLinePx > 0) {
-      Object.defineProperty(ctx, "lineWidth", {
-        configurable: true,
-        get() { return lw.get.call(this); },
-        set(v) {
-          const t = this.getTransform();
-          const scale = Math.sqrt(Math.abs(t.a * t.d - t.b * t.c)) || 1;
-          lw.set.call(this, Math.max(v, opts.minLinePx / scale));
-        },
-      });
+      // Applied when stroking, not when lineWidth is set: pdf.js widens hairlines itself by
+      // scaling the context up right before stroke(), which multiplied a minimum set earlier
+      // (1.2 px came out about 7 px wide).
+      const stroke = proto.stroke;
+      ctx.stroke = function (...a) {
+        const t = this.getTransform(), k = Math.sqrt(Math.abs(t.a * t.d - t.b * t.c)) || 1, w = this.lineWidth;
+        if (w * k >= opts.minLinePx) return stroke.apply(this, a);
+        this.lineWidth = opts.minLinePx / k;
+        stroke.apply(this, a);
+        this.lineWidth = w;
+      };
     }
     if (opts.color) {
       for (const k of ["strokeStyle", "fillStyle"]) {
@@ -96,13 +97,14 @@ PP.render = (() => {
       return P.rect.call(this, x, y, w, h);
     };
     ctx.closePath = function () { if (cur && cur.length > 1) cur.push(cur[0], cur[1]); return P.closePath.call(this); };
+    const stroke = ctx.stroke;      // the line-weight minimum, if patchContext set one
     ctx.stroke = function (p2) {
-      if (p2 !== undefined || !n) return p2 === undefined ? P.stroke.call(this) : P.stroke.call(this, p2);
+      if (p2 !== undefined || !n) return p2 === undefined ? stroke.call(this) : stroke.call(this, p2);
       const f = path.find((c) => c.length), l = path[path.length - 1];
       const key = `${pageNo}:${keyNum(f[0])},${keyNum(f[1])}:${keyNum(l[l.length - 2])},${keyNum(l[l.length - 1])}:${n}`;
       if (hide && hide.has(key)) return;
       out.push({ key, path });
-      return P.stroke.call(this);
+      return stroke.call(this);
     };
   }
   // A tracked subpath as points [[x, y], ...], curves cut into 8 pieces
