@@ -22,6 +22,8 @@ const S = {
   erasing: false,     // false | "area" | "line"
   gone: [],           // keys of removed PDF lines (render.js), for the whole pattern, in the order removed
   strokes: [],        // the last render's paths, for clicking on a line
+  pieces: {},         // per page / join: { list: [piece], gap, sig, sheet } (see "pieces")
+  selPiece: null,     // id of the piece picked on the table
   view: { mode: "dark", color: "#ffe66d", weight: 0, grid: false, check: true },
   sel: -1, blank: false, warnDismissed: false,
 };
@@ -552,8 +554,8 @@ function setRot(deg, pivot) {
 }
 const normDeg = (d) => { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; };
 function syncRotInput() {
-  const el = $("rotDeg");
-  if (el && el.ownerDocument.activeElement !== el) el.value = +normDeg(S.pat.rot).toFixed(1);
+  const el = $("rotDeg"), pc = selPiece();
+  if (el && el.ownerDocument.activeElement !== el) el.value = +normDeg(pc ? pc.rot : S.pat.rot).toFixed(1);
 }
 function resetPosition() {     // position, rotation and mirror (PP #409)
   const { w, h } = matMM();
@@ -657,6 +659,7 @@ function scaleFromLine(i, mm) {
   setScale((S.pat.scale || 1) * mm / cur);
 }
 function setMeasuring(on) {
+  if (on && piecesOn()) { status("Measure works on the whole sheet: tick “Show the whole sheet” in Pieces first"); on = false; }
   S.measuring = on;
   body.classList.toggle("measuring", on);
   const b = $("measureBtn"); if (b) b.classList.toggle("primary", on);
@@ -712,6 +715,7 @@ function drawErase(live) {
 }
 // what = "area" (draw around), "line" (tap a line), or false
 function setErasing(what) {
+  if (what === "area" && piecesOn()) { status("Hide an area works on the whole sheet: tick “Show the whole sheet” in Pieces first"); what = false; }
   if (what) setMeasuring(false);
   S.erasing = what || false;
   body.classList.toggle("erasing", !!what);
@@ -746,7 +750,9 @@ const segDist = (p, a, b) => {
   return Math.hypot(p[0] - a[0] - t * vx, p[1] - a[1] - t * vy);
 };
 function lineAt(x, y, px = 14) {
-  const P = matToPat(screenToMat(x, y)), Q = matToPat(screenToMat(x + 1, y));
+  let P = screenToSheet(x, y), Q = screenToSheet(x + 1, y);
+  const pc = pieceAtSheet(P);
+  if (pc) { P = sheetToPiece(pc, P); Q = sheetToPiece(pc, Q); }
   let best = px * (Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 0.1), hit = null;
   for (const tile of S.strokes) {
     const p = [P[0] - tile.dx, P[1] - tile.dy];
@@ -781,18 +787,129 @@ function erasePointer(e) {
   st.addEventListener("pointermove", move); st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
 }
 
+/* ================= pieces: each marked piece moves on its own ================= */
+// A piece is an outline on the sheet (sheet mm, from PP.pieces or drawn round) plus where it has
+// been moved to: dx, dy (sheet mm), rot (degrees, about its centre c) and flip. It is shown as
+// its own canvas, cut out of the rendered sheet with a small margin, inside #pattern, so the
+// whole-pattern transform still applies on top. The pieces belong to one layout of the sheet
+// (sig): if the pages are joined differently later they no longer fit and are set aside.
+const pieceLayer = Object.assign(document.createElement("div"), { id: "pieceLayer" });
+const pieceEls = new Map();
+const layoutSig = () => (S.stitch ? JSON.stringify([stitchPages(S.stitch), stitchLayout(S.stitch)]) : lineKey());
+const curPieces = () => S.pieces[lineKey()] || null;
+const piecesOn = () => { const e = curPieces(); return !!(e && e.list.length && !e.sheet && e.sig === layoutSig()); };
+const selPiece = () => (piecesOn() && curPieces().list.find((p) => p.id === S.selPiece)) || null;
+function newPiece(poly, list) {
+  const [x0, y0, x1, y1] = PP.pieces.box(poly);
+  const id = (list.reduce((m, p) => Math.max(m, p.id), 0) || 0) + 1;
+  return { id, poly, c: [+((x0 + x1) / 2).toFixed(1), +((y0 + y1) / 2).toFixed(1)], dx: 0, dy: 0, rot: 0, flip: false, show: true, cut: false };
+}
+// piece outline point (sheet mm, as marked) <-> where it is now (sheet mm). The CSS in placePieces agrees.
+function pieceToSheet(pc, [u, v]) {
+  const a = pc.rot * Math.PI / 180, f = pc.flip ? -1 : 1, x = (u - pc.c[0]) * f, y = v - pc.c[1];
+  return [pc.c[0] + pc.dx + Math.cos(a) * x - Math.sin(a) * y, pc.c[1] + pc.dy + Math.sin(a) * x + Math.cos(a) * y];
+}
+function sheetToPiece(pc, [X, Y]) {
+  const a = pc.rot * Math.PI / 180, f = pc.flip ? -1 : 1, x0 = X - pc.c[0] - pc.dx, y0 = Y - pc.c[1] - pc.dy;
+  return [pc.c[0] + (Math.cos(a) * x0 + Math.sin(a) * y0) * f, pc.c[1] - Math.sin(a) * x0 + Math.cos(a) * y0];
+}
+// the topmost shown piece under a sheet point
+function pieceAtSheet(P) {
+  if (!piecesOn()) return null;
+  const list = curPieces().list;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const pc = list[i];
+    if (pc.show && PP.pieces.hits(sheetToPiece(pc, P), pc.poly)) return pc;
+  }
+  return null;
+}
+const screenToSheet = (x, y) => matToPat(screenToMat(x, y));
+// Cut every piece out of the freshly rendered sheet
+function buildPieces(base = $("pattern").querySelector("canvas:not(.piece)")) {
+  pieceLayer.replaceChildren(); pieceEls.clear();
+  const on = piecesOn();
+  body.classList.toggle("pieces-on", on);
+  const wMM = base ? parseFloat(base.style.width) : 0;     // S.pat.w may not be set yet on the first render
+  if (on && wMM) {
+    const q = base.width / wMM, M = PP.pieces.MARGIN;
+    for (const pc of curPieces().list) {
+      const [x0, y0, x1, y1] = PP.pieces.box(pc.poly), bx = x0 - M, by = y0 - M, bw = x1 - x0 + 2 * M, bh = y1 - y0 + 2 * M;
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.ceil(bw * q)); c.height = Math.max(1, Math.ceil(bh * q));
+      const g = c.getContext("2d");
+      g.drawImage(base, -bx * q, -by * q);
+      g.globalCompositeOperation = "destination-in";
+      g.translate(-bx * q, -by * q);
+      PP.pieces.paintMask(g, pc.poly, q);
+      c.className = "piece";
+      Object.assign(c.style, { left: bx + "px", top: by + "px", width: bw + "px", height: bh + "px",
+        transformOrigin: `${pc.c[0] - bx}px ${pc.c[1] - by}px` });
+      pieceEls.set(pc.id, c);
+      pieceLayer.append(c);
+    }
+  }
+  placePieces();
+  buildPieceList();
+}
+function placePieces() {
+  if (!piecesOn()) { drawMini(); return; }
+  for (const pc of curPieces().list) {
+    const el = pieceEls.get(pc.id);
+    if (!el) continue;
+    el.style.transform = `translate(${pc.dx}px, ${pc.dy}px) rotate(${pc.rot}deg) scaleX(${pc.flip ? -1 : 1})`;
+    el.hidden = !pc.show;
+    el.classList.toggle("sel", pc.id === S.selPiece);
+    el.classList.toggle("cut", !!pc.cut);
+  }
+  syncRotInput();
+  drawMini();
+}
+function pieceChanged() { placePieces(); saveState(); }
+// the Move controls work on the picked piece, or the whole pattern when none is picked
+function turnBy(deg) {
+  const pc = selPiece();
+  if (pc) { pc.rot = +(pc.rot + deg).toFixed(2); pieceChanged(); } else setRot(S.pat.rot + deg);
+}
+function pickPiece(pc) {
+  S.selPiece = pc ? pc.id : null;
+  placePieces(); buildPieceList();
+}
+// the list in the Pieces flyout
+function buildPieceList() {
+  const box = $("pcList");
+  if (!box) return;
+  const e = curPieces(), d = box.ownerDocument, stale = !!(e && e.list.length && e.sig !== layoutSig());
+  $("pcStale").hidden = !stale;
+  $("pcTools").hidden = !(e && e.list.length) || stale;
+  $("pcSheet").checked = !!(e && e.sheet);
+  $("pcMark").textContent = e && e.list.length && !stale ? "Mark pieces again…" : "Mark pieces…";
+  if (!e || stale) { box.replaceChildren(); return; }
+  box.replaceChildren(...e.list.map((pc, i) => {
+    const row = d.createElement("div"); row.className = "row pc-row" + (pc.id === S.selPiece ? " sel" : "");
+    const show = Object.assign(d.createElement("input"), { type: "checkbox", checked: pc.show, title: "Show on the table" });
+    show.onchange = () => { pc.show = show.checked; if (!pc.show && S.selPiece === pc.id) S.selPiece = null; pieceChanged(); buildPieceList(); };
+    const name = Object.assign(d.createElement("button"), { className: "btn small pc-name", textContent: `Piece ${i + 1}` + (pc.cut ? " · cut" : "") });
+    name.onclick = () => { if (!pc.show) { pc.show = true; pieceChanged(); } pickPiece(S.selPiece === pc.id ? null : pc); };
+    const cut = Object.assign(d.createElement("button"), { className: "btn small" + (pc.cut ? " primary" : ""), textContent: "✓ Cut", title: "Tick it off once it's cut" });
+    cut.onclick = () => { pc.cut = !pc.cut; pieceChanged(); buildPieceList(); };
+    row.append(show, name, cut);
+    return row;
+  }));
+}
+
 /* ================= PDF ================= */
 const workerReady = PP.workerReady || Promise.resolve();
 async function openPdf(file) {
   status("Opening " + file.name + "…");
   S.fileName = file.name;
   if (!arEl("arrange").hidden) arrangeClose(false);
+  if (!arEl("marker").hidden) markClose(false);
   try {
     await workerReady;
     const buf = await file.arrayBuffer();
     const id = projects.idFor(file), saved = await projects.get(id);
     S.projectId = null;                       // no saving until the new state is applied
-    S.pat.scale = 1; S.lines = {}; S.erase = {}; S.gone = []; undoStack.length = 0; setMeasuring(false); setErasing(false); listSig = "";
+    S.pat.scale = 1; S.lines = {}; S.erase = {}; S.gone = []; S.pieces = {}; S.selPiece = null; undoStack.length = 0; setMeasuring(false); setErasing(false); listSig = "";
     S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
     const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
@@ -818,6 +935,7 @@ async function openPdf(file) {
       S.lines = st.lines || {};
       S.erase = st.erase || {};
       S.gone = st.gone || [];
+      S.pieces = st.pieces || {};
     }
     syncStitchInputs();
     buildLayers(st && st.layers);
@@ -876,7 +994,7 @@ function saveState() {        // debounced: dragging calls this many times a sec
     const layers = {};
     for (const g of S.layerGroups) layers[g.name] = g.ids.some((id) => groups[id].visible);
     const { x, y, rot, flip, scale } = S.pat;
-    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines, erase: S.erase, gone: S.gone });
+    projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines, erase: S.erase, gone: S.gone, pieces: S.pieces });
   }, 400);
 }
 async function refreshRecent() {
@@ -931,8 +1049,9 @@ async function doRender() {
     : await render.renderPage(page, opts);
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
   if (r !== current) return;
-  $("pattern").replaceChildren(r.canvas, eraseSvg);
+  $("pattern").replaceChildren(r.canvas, eraseSvg, pieceLayer);
   S.strokes = r.strokes;
+  buildPieces(r.canvas);
   makeThumb(r.canvas);
   const first = S.pat.w === 0;
   S.pat.w = r.wMM; S.pat.h = r.hMM;
@@ -1032,18 +1151,24 @@ function setBlank(on) { S.blank = on; body.classList.toggle("blank", on); }
 /* ================= dragging the pattern ================= */
 // One finger moves it. Two fingers twist it: the angle between them turns the pattern and
 // their midpoint carries it, all in mat mm (the screen is keystoned). Never scales.
+// With pieces, the gesture belongs to the piece under the first finger; on the empty table it
+// moves everything. A piece is moved in sheet mm, so the angles are measured there too (which
+// also gets the direction right when the whole pattern is mirrored).
 const fingers = new Map();
 let gest = null;
 function gestStart() {
-  const pts = [...fingers.values()].map(([x, y]) => screenToMat(x, y));
-  gest = { pat: { ...S.pat }, pts };
+  const scr = [...fingers.values()];
+  const pc = gest && gest.pc;
+  const pts = scr.map(([x, y]) => (pc ? screenToSheet(x, y) : screenToMat(x, y)));
+  gest = { pc, pat: { ...S.pat }, p0: pc ? { dx: pc.dx, dy: pc.dy, rot: pc.rot, flip: pc.flip, c: pc.c } : null, pts, moved: false };
   if (pts.length > 1) {
     const [a, b] = pts;
     gest.mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     gest.ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    gest.u = matToPat(gest.mid, gest.pat);
+    gest.u = pc ? sheetToPiece(gest.p0, gest.mid) : matToPat(gest.mid, gest.pat);
   }
 }
+const snapRight = (rot) => { const near = Math.round(rot / 90) * 90; return Math.abs(rot - near) < 2 ? near : rot; };   // easy to get back to straight
 $("stage").addEventListener("pointerdown", (e) => {
   if (S.edit || !S.pdf) return;
   if (S.erasing === "line") { lineDelPointer(e); return; }
@@ -1052,21 +1177,36 @@ $("stage").addEventListener("pointerdown", (e) => {
   const st = $("stage");
   try { st.setPointerCapture(e.pointerId); } catch (_) {}
   st.classList.add("dragging");
+  if (!fingers.size) {
+    const pc = pieceAtSheet(screenToSheet(e.clientX, e.clientY));
+    gest = { pc };
+    if (piecesOn() && (pc ? pc.id : null) !== S.selPiece) pickPiece(pc);
+  }
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   gestStart();
 });
 $("stage").addEventListener("pointermove", (e) => {
   if (!fingers.has(e.pointerId)) return;
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
-  const pts = [...fingers.values()].map(([x, y]) => screenToMat(x, y)), g0 = gest.pat;
+  const pc = gest.pc, pts = [...fingers.values()].map(([x, y]) => (pc ? screenToSheet(x, y) : screenToMat(x, y)));
+  if (pc) {
+    const g0 = gest.p0;
+    if (pts.length === 1) { pc.dx = g0.dx + pts[0][0] - gest.pts[0][0]; pc.dy = g0.dy + pts[0][1] - gest.pts[0][1]; }
+    else {
+      const [a, b] = pts, mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      Object.assign(pc, { dx: g0.dx, dy: g0.dy, rot: snapRight(g0.rot + (Math.atan2(b[1] - a[1], b[0] - a[0]) - gest.ang) * 180 / Math.PI) });
+      const m = pieceToSheet(pc, gest.u);
+      pc.dx += mid[0] - m[0]; pc.dy += mid[1] - m[1];
+    }
+    pieceChanged();
+    return;
+  }
+  const g0 = gest.pat;
   if (pts.length === 1) {
     S.pat.x = g0.x + pts[0][0] - gest.pts[0][0]; S.pat.y = g0.y + pts[0][1] - gest.pts[0][1];
   } else {
     const [a, b] = pts, mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    let rot = g0.rot + (Math.atan2(b[1] - a[1], b[0] - a[0]) - gest.ang) * 180 / Math.PI;
-    const near = Math.round(rot / 90) * 90;
-    if (Math.abs(rot - near) < 2) rot = near;      // easy to get back to straight
-    Object.assign(S.pat, { x: g0.x, y: g0.y, rot });
+    Object.assign(S.pat, { x: g0.x, y: g0.y, rot: snapRight(g0.rot + (Math.atan2(b[1] - a[1], b[0] - a[0]) - gest.ang) * 180 / Math.PI) });
     const m = patToMat(gest.u);
     S.pat.x += mid[0] - m[0]; S.pat.y += mid[1] - m[1];
   }
@@ -1125,9 +1265,21 @@ function drawMini() {
     g.translate(ox, oy); g.scale(k, k);
     g.translate(p.x + p.w / 2, p.y + p.h / 2); g.rotate(p.rot * Math.PI / 180); g.scale((p.flip ? -1 : 1) * (p.scale || 1), p.scale || 1);
     if (S.view.mode === "dark") g.filter = "invert(1) hue-rotate(180deg)";
-    g.drawImage(thumb, -p.w / 2, -p.h / 2, p.w, p.h);
+    if (piecesOn()) {
+      g.translate(-p.w / 2, -p.h / 2);
+      for (const pc of curPieces().list) {
+        if (!pc.show) continue;
+        g.save();
+        g.translate(pc.c[0] + pc.dx, pc.c[1] + pc.dy); g.rotate(pc.rot * Math.PI / 180); g.scale(pc.flip ? -1 : 1, 1); g.translate(-pc.c[0], -pc.c[1]);
+        PP.pieces.pathOf(g, pc.poly); g.clip();
+        g.globalAlpha = pc.cut ? 0.3 : 1;
+        g.drawImage(thumb, 0, 0, p.w, p.h);
+        g.restore();
+      }
+      g.translate(p.w / 2, p.h / 2);
+    } else g.drawImage(thumb, -p.w / 2, -p.h / 2, p.w, p.h);
     g.fillStyle = eraseFill();
-    for (const pts of curErase()) { g.beginPath(); pts.forEach(([u, v]) => g.lineTo(u - p.w / 2, v - p.h / 2)); g.fill(); }
+    if (!piecesOn()) for (const pts of curErase()) { g.beginPath(); pts.forEach(([u, v]) => g.lineTo(u - p.w / 2, v - p.h / 2)); g.fill(); }
     g.restore();
   }
   g.strokeStyle = "#ff3b6b"; g.lineWidth = 1.5; g.strokeRect(ox, oy, w * k, h * k);
@@ -1348,19 +1500,19 @@ $("trimSame").onchange = readStitch;
 $("stOrder").onchange = readStitch;
 $("allOn").onclick = () => setAllLayers(true);
 $("allOff").onclick = () => setAllLayers(false);
-$("rotL").onclick = () => { S.pat.rot -= 90; updatePattern(); };
-$("rotR").onclick = () => { S.pat.rot += 90; updatePattern(); };
-$("rotM5").onclick = () => setRot(S.pat.rot - 5);
-$("rotM1").onclick = () => setRot(S.pat.rot - 1);
-$("rotP1").onclick = () => setRot(S.pat.rot + 1);
-$("rotP5").onclick = () => setRot(S.pat.rot + 5);
-$("rotDeg").onchange = (e) => setRot(parseFloat(e.target.value));
+$("rotL").onclick = () => { if (selPiece()) turnBy(-90); else { S.pat.rot -= 90; updatePattern(); } };
+$("rotR").onclick = () => { if (selPiece()) turnBy(90); else { S.pat.rot += 90; updatePattern(); } };
+$("rotM5").onclick = () => turnBy(-5);
+$("rotM1").onclick = () => turnBy(-1);
+$("rotP1").onclick = () => turnBy(1);
+$("rotP5").onclick = () => turnBy(5);
+$("rotDeg").onchange = (e) => { const v = parseFloat(e.target.value), pc = selPiece(); if (!isFinite(v)) return; if (pc) { pc.rot = v; pieceChanged(); } else setRot(v); };
 $("eraseBtn").onclick = () => setErasing(S.erasing === "area" ? false : "area");
 $("lineDelBtn").onclick = () => setErasing(S.erasing === "line" ? false : "line");
 $("eraseUndo").onclick = undoErase;
 $("eraseClear").onclick = showAllErased;
-$("flipH").onclick = () => { S.pat.flip = !S.pat.flip; updatePattern(); };
-$("center").onclick = resetPosition;
+$("flipH").onclick = () => { const pc = selPiece(); if (pc) { pc.flip = !pc.flip; pieceChanged(); } else { S.pat.flip = !S.pat.flip; updatePattern(); } };
+$("center").onclick = () => { const pc = selPiece(); if (pc) { Object.assign(pc, { dx: 0, dy: 0, rot: 0, flip: false }); pieceChanged(); } else resetPosition(); };
 $("mode").onchange = (e) => { S.view.mode = e.target.value; applyView(); renderPage(); };
 $("weight").oninput = (e) => { S.view.weight = +e.target.value; applyView(); renderPage(); };
 document.querySelectorAll("#colorRow button").forEach((b) => (b.onclick = () => { S.view.color = b.dataset.c; applyView(); renderPage(); }));
@@ -1374,6 +1526,7 @@ function onKey(e) {
   if ((t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "range") || t.tagName === "SELECT") return;
   const k = e.key;
   if (!arEl("arrange").hidden) { if (k === "Escape") arrangeClose(false); return; }
+  if (!arEl("marker").hidden) { if (k === "Escape") markClose(false); return; }
   // any key brings the panel back after the photo, and isn't also a click on a focused button
   if (dotsOn()) { if (!cam || k === "Escape") { e.preventDefault(); showDots(false); } return; }
   if (photoOpen()) { if (k === "Escape") closePhoto(); return; }
@@ -1393,7 +1546,12 @@ function onKey(e) {
     } else {
       // 1 mm, or 1/16 inch for inch users (PP #414); Shift = 10 mm or 1/2 inch
       const inch = S.cal.unit === "in", step = e.shiftKey ? (inch ? 12.7 : 10) : (inch ? 25.4 / 16 : 1);
-      S.pat.x += dx * step; S.pat.y += dy * step; updatePattern();
+      const pc = selPiece();
+      if (pc) {        // the same distance on the table, in the sheet's own directions
+        const m = [innerWidth / 2, innerHeight / 2], a = screenToSheet(...m), m0 = screenToMat(...m);
+        const b = matToPat([m0[0] + dx * step, m0[1] + dy * step]);
+        pc.dx += b[0] - a[0]; pc.dy += b[1] - a[1]; pieceChanged();
+      } else { S.pat.x += dx * step; S.pat.y += dy * step; updatePattern(); }
     }
     return;
   }
@@ -1403,9 +1561,9 @@ function onKey(e) {
     if (k === "Escape" && S.cal) cancelCalibration();
     return;
   }
-  if ((k === "q" || k === "Q") && e.shiftKey) setRot(S.pat.rot - 1);       // Shift: 1° steps
+  if ((k === "q" || k === "Q") && e.shiftKey) turnBy(-1);       // Shift: 1° steps
   else if (k === "q" || k === "Q") $("rotL").click();
-  if ((k === "e" || k === "E") && e.shiftKey) setRot(S.pat.rot + 1);
+  if ((k === "e" || k === "E") && e.shiftKey) turnBy(1);
   else if (k === "e" || k === "E") $("rotR").click();
   if ((k === "x" || k === "X") && S.pdf) setErasing(S.erasing === "area" ? false : "area");
   if ((k === "d" || k === "D") && S.pdf) setErasing(S.erasing === "line" ? false : "line");
@@ -1415,18 +1573,75 @@ function onKey(e) {
   if (k === "Escape" && S.measuring) setMeasuring(false);
 }
 
+/* ================= full-screen sheet views (arrange pages, mark pieces) ================= */
+// Pan and zoom: drag or two fingers move, wheel or pinch zoom. The sheet element is in mm
+// (1 CSS px = 1 mm) and gets one transform. A tap (no movement) goes to onTap; in drawing
+// mode a one-finger drag goes to onDraw(points, finished) instead. Points are in sheet mm.
+function makeViewer(view, sheet, { skip, onZoom, onTap, onDraw } = {}) {
+  const V = { k: 1, x: 0, y: 0, fit: true, drawing: false };
+  V.place = () => { sheet.style.transform = `translate(${V.x}px, ${V.y}px) scale(${V.k})`; };
+  V.fitTo = (w, h) => {
+    const pad = 28;
+    V.k = Math.max(0.01, Math.min((view.clientWidth - 2 * pad) / w, (view.clientHeight - 2 * pad) / h));
+    V.x = (view.clientWidth - w * V.k) / 2; V.y = (view.clientHeight - h * V.k) / 2;
+    V.fit = true; V.place();
+  };
+  V.zoom = (f, cx, cy) => {
+    const r = view.getBoundingClientRect();
+    if (cx === undefined) { cx = r.width / 2; cy = r.height / 2; } else { cx -= r.left; cy -= r.top; }
+    const k = Math.max(0.02, Math.min(40, V.k * f)); f = k / V.k;
+    V.x = cx - (cx - V.x) * f; V.y = cy - (cy - V.y) * f; V.k = k; V.fit = false;
+    V.place(); if (onZoom) onZoom();
+  };
+  V.toSheet = (cx, cy) => { const r = view.getBoundingClientRect(); return [(cx - r.left - V.x) / V.k, (cy - r.top - V.y) / V.k]; };
+  const ptr = new Map();
+  let last = null, start = null, moved = false, draw = null;
+  const mid = () => { const p = [...ptr.values()]; return p.length > 1 ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])] : [p[0][0], p[0][1], 0]; };
+  view.addEventListener("pointerdown", (e) => {
+    if (skip && e.target.closest(skip)) return;
+    try { view.setPointerCapture(e.pointerId); } catch (_) {}
+    ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptr.size === 1) {
+      start = [e.clientX, e.clientY]; moved = false;
+      if (V.drawing && onDraw) { draw = [V.toSheet(e.clientX, e.clientY)]; onDraw(draw, false); return; }
+    } else if (draw) { draw = null; onDraw(null, true); }        // a second finger: zoom, not draw
+    last = mid(); view.classList.add("panning");
+  });
+  view.addEventListener("pointermove", (e) => {
+    if (!ptr.has(e.pointerId)) return;
+    ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 6) moved = true;
+    if (draw) { draw.push(V.toSheet(e.clientX, e.clientY)); onDraw(draw, false); return; }
+    const m = mid();
+    V.x += m[0] - last[0]; V.y += m[1] - last[1]; V.fit = false; V.place();
+    if (m[2] && last[2]) V.zoom(m[2] / last[2], m[0], m[1]);
+    last = m;
+  });
+  const up = (e) => {
+    if (!ptr.has(e.pointerId)) return;
+    const one = ptr.size === 1;
+    ptr.delete(e.pointerId);
+    if (draw && one) { const d = draw; draw = null; onDraw(d, true); }
+    else if (one && !moved && start && onTap && e.type === "pointerup") onTap(V.toSheet(e.clientX, e.clientY));
+    if (ptr.size) last = mid(); else { view.classList.remove("panning"); start = null; }
+  };
+  view.addEventListener("pointerup", up); view.addEventListener("pointercancel", up);
+  view.addEventListener("wheel", (e) => { e.preventDefault(); V.zoom(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
+  return V;
+}
+
 /* ================= arrange pages: the whole join, full screen ================= */
 // Shows every page of the join at once with its number, so the order and the overlaps can be
 // set by eye. Pages are drawn once at a low density and then only re-placed, so the sliders
 // move the tiles live. Nothing changes on the table until Done.
-const AR = { d: null, cache: new Map(), q: 2, size: null, gen: 0, k: 1, x: 0, y: 0, fit: true, raf: 0 };
+const AR = { d: null, cache: new Map(), q: 2, size: null, gen: 0, raf: 0, v: null };
 const arEl = (id) => document.getElementById(id);
 async function arrangeOpen() {
   if (!S.pdf || !S.stitch) return;
   const d = AR.d = clone(S.stitch);
   [d.gapX, d.gapY] = gapsOf(d);
   d.turn = d.turn || 0; d.blank = d.blank | 0; d.order = d.order || "rows";
-  AR.fit = true; AR.gen++;
+  AR.v.fit = true; AR.gen++;
   arEl("arrange").hidden = false;
   arEl("arName").textContent = S.fileName || "";
   await arPageSize();
@@ -1473,7 +1688,7 @@ function arDraw() {
     g.globalCompositeOperation = "source-over";
     const sh = arEl("arSheet");
     sh.style.width = lay.wMM + "px"; sh.style.height = lay.hMM + "px";
-    if (AR.fit) arFit(lay);
+    if (AR.v.fit) AR.v.fitTo(lay.wMM, lay.hMM);
     arOverlay(lay, pages);
     arEl("arCols").textContent = lay.cols; arEl("arRows").textContent = lay.rows;
     arEl("arInfo").textContent = `${pages.filter(Boolean).length} pages · ${(lay.wMM / 10).toFixed(1)} × ${(lay.hMM / 10).toFixed(1)} cm`;
@@ -1481,7 +1696,7 @@ function arDraw() {
 }
 // page numbers, tile edges and column / row numbers, sized in screen px whatever the zoom
 function arOverlay(lay, pages) {
-  const o = arEl("arOver"), k = AR.k, px = (v) => v / k;
+  const o = arEl("arOver"), k = AR.v.k, px = (v) => v / k;
   o.setAttribute("width", lay.wMM); o.setAttribute("height", lay.hMM);
   o.setAttribute("viewBox", `0 0 ${lay.wMM} ${lay.hMM}`);
   const kids = [];
@@ -1503,20 +1718,6 @@ function arOverlay(lay, pages) {
   }
   o.replaceChildren(...kids);
 }
-function arFit(lay = arLayout()) {
-  const v = arEl("arView"), pad = 28;
-  AR.k = Math.max(0.01, Math.min((v.clientWidth - 2 * pad) / lay.wMM, (v.clientHeight - 2 * pad) / lay.hMM));
-  AR.x = (v.clientWidth - lay.wMM * AR.k) / 2; AR.y = (v.clientHeight - lay.hMM * AR.k) / 2;
-  arPlace();
-}
-function arPlace() { arEl("arSheet").style.transform = `translate(${AR.x}px, ${AR.y}px) scale(${AR.k})`; }
-function arZoom(f, cx, cy) {
-  const v = arEl("arView").getBoundingClientRect();
-  if (cx === undefined) { cx = v.width / 2; cy = v.height / 2; } else { cx -= v.left; cy -= v.top; }
-  const k = Math.max(0.02, Math.min(40, AR.k * f)); f = k / AR.k;
-  AR.x = cx - (cx - AR.x) * f; AR.y = cy - (cy - AR.y) * f; AR.k = k; AR.fit = false;
-  arPlace(); arOverlay(arLayout(), stitchPages(AR.d));
-}
 function arSync() {
   const d = AR.d, same = ["r", "b", "l"].every((k) => d.trim[k] === d.trim.t);
   if (document.activeElement !== arEl("arPages")) arEl("arPages").value = d.pages;
@@ -1530,16 +1731,17 @@ function arSync() {
 }
 function arChange(fn, relayout = true) {
   fn(AR.d);
-  if (relayout) AR.fit = true;
+  if (relayout) AR.v.fit = true;
   arSync(); arDraw();
 }
 function bindArrange() {
   arEl("arOpen") && (arEl("arOpen").onclick = arrangeOpen);
   arEl("arCancel").onclick = () => arrangeClose(false);
   arEl("arDone").onclick = () => arrangeClose(true);
-  arEl("arIn").onclick = () => arZoom(1.4);
-  arEl("arOut").onclick = () => arZoom(1 / 1.4);
-  arEl("arFit").onclick = () => { AR.fit = true; arFit(); arOverlay(arLayout(), stitchPages(AR.d)); };
+  AR.v = makeViewer(arEl("arView"), arEl("arSheet"), { skip: "#arZoom", onZoom: () => arOverlay(arLayout(), stitchPages(AR.d)) });
+  arEl("arIn").onclick = () => AR.v.zoom(1.4);
+  arEl("arOut").onclick = () => AR.v.zoom(1 / 1.4);
+  arEl("arFit").onclick = () => { AR.v.fit = true; arDraw(); };
   arEl("arrange").querySelector("footer").addEventListener("click", (e) => {
     const b = e.target.closest("[data-ar]");
     if (!b) return;
@@ -1563,29 +1765,134 @@ function bindArrange() {
   arEl("arRevCols").onclick = () => arChange((d) => { d.revCols = !d.revCols; }, false);
   arEl("arRevRows").onclick = () => arChange((d) => { d.revRows = !d.revRows; }, false);
   for (const id of ["arGapX", "arGapY"]) arEl(id).oninput = (e) => arChange((d) => { d[id === "arGapX" ? "gapX" : "gapY"] = +e.target.value; }, false);
-  // drag to look around, wheel or two fingers to zoom
-  const v = arEl("arView"), ptr = new Map();
-  let last = null;
-  const mid = () => { const p = [...ptr.values()]; return p.length > 1 ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])] : [p[0][0], p[0][1], 0]; };
-  v.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("#arZoom")) return;
-    try { v.setPointerCapture(e.pointerId); } catch (_) {}
-    ptr.set(e.pointerId, [e.clientX, e.clientY]); last = mid(); v.classList.add("panning");
-  });
-  v.addEventListener("pointermove", (e) => {
-    if (!ptr.has(e.pointerId)) return;
-    ptr.set(e.pointerId, [e.clientX, e.clientY]);
-    const m = mid();
-    AR.x += m[0] - last[0]; AR.y += m[1] - last[1]; AR.fit = false; arPlace();
-    if (m[2] && last[2]) arZoom(m[2] / last[2], m[0], m[1]);
-    last = m;
-  });
-  const up = (e) => { ptr.delete(e.pointerId); if (ptr.size) last = mid(); else v.classList.remove("panning"); };
-  v.addEventListener("pointerup", up); v.addEventListener("pointercancel", up);
-  v.addEventListener("wheel", (e) => { e.preventDefault(); arZoom(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
-  addEventListener("resize", () => { if (!arEl("arrange").hidden && AR.fit) arDraw(); });
+  addEventListener("resize", () => { if (!arEl("arrange").hidden && AR.v.fit) arDraw(); });
 }
 bindArrange();
+
+/* ================= mark pieces: full screen ================= */
+// The sheet on white, as PP.pieces sees it. Tap inside a piece to take it (tap again to let it
+// go), draw round one the finder can't close, or find them all. Nothing changes on the table
+// until Done. The pieces already marked keep where they've been moved to.
+const MK = { list: [], an: null, img: null, q: 2, w: 0, h: 0, gap: 1, gen: 0, v: null, live: null };
+async function markOpen() {
+  if (!S.pdf || !S.pat.w) return;
+  const e = curPieces(), fresh = !e || e.sig !== layoutSig();
+  MK.list = fresh ? [] : clone(e.list);
+  MK.gap = (e && e.gap) || 1;
+  MK.live = null; MK.an = null; MK.v.fit = true; MK.v.drawing = false;
+  const gen = ++MK.gen;
+  arEl("marker").hidden = false;
+  arEl("mkName").textContent = S.fileName || "";
+  markTool("tap"); markSync();
+  arEl("mkInfo").textContent = "Reading the sheet…";
+  // the sheet on white with every line as drawn (no extra weight), the hidden sizes off
+  const area = S.pat.w * S.pat.h, q = Math.min(4, Math.sqrt(6e6 / area));
+  const opts = { pxPerMM: q, occ: S.occ, minLineDevicePx: 0, color: null, hide: new Set(S.gone) };
+  const r = S.stitch ? await render.renderStitched(S.pdf, stitchPages(S.stitch), stitchLayout(S.stitch), opts)
+    : await render.renderPage(await S.pdf.getPage(S.pageNum), opts);
+  await r.done;
+  if (gen !== MK.gen) return;
+  const c = arEl("mkCanvas");
+  c.width = r.canvas.width; c.height = r.canvas.height;
+  c.getContext("2d").drawImage(r.canvas, 0, 0);
+  MK.q = c.width / r.wMM; MK.w = r.wMM; MK.h = r.hMM;
+  MK.img = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+  markAnalyse();
+}
+function markAnalyse() {
+  MK.an = PP.pieces.analyse(MK.img, MK.q, MK.gap);
+  markDraw();
+}
+function markClose(apply) {
+  arEl("marker").hidden = true; MK.gen++;
+  if (!apply) return;
+  S.pieces[lineKey()] = { list: MK.list, gap: MK.gap, sig: layoutSig(), sheet: false };
+  S.selPiece = null;
+  buildPieces(); saveState();
+  if (MK.list.length) showFly("pieces");
+}
+function markDraw() {        // cheap (the sheet is one canvas): draw now
+  if (arEl("marker").hidden || !MK.w) return;
+  const sh = arEl("mkSheet");
+  sh.style.width = MK.w + "px"; sh.style.height = MK.h + "px";
+  if (MK.v.fit) MK.v.fitTo(MK.w, MK.h);
+  markOverlay();
+  markSync();
+}
+function markOverlay() {
+  const o = arEl("mkOver"), px = (v) => v / MK.v.k;
+  o.setAttribute("width", MK.w); o.setAttribute("height", MK.h); o.setAttribute("viewBox", `0 0 ${MK.w} ${MK.h}`);
+  const kids = MK.list.map((pc) => svgEl("polygon", { points: pc.poly.map((q) => q.join(",")).join(" "), class: "mk-piece" }));
+  MK.list.forEach((pc, i) => {
+    const t = svgEl("text", { x: pc.c[0], y: pc.c[1], class: "mk-num", "font-size": px(16), "text-anchor": "middle", "dominant-baseline": "middle" });
+    t.textContent = i + 1; kids.push(t);
+  });
+  if (MK.live && MK.live.length > 1) kids.push(svgEl("polyline", { points: MK.live.map((q) => q.join(",")).join(" "), class: "mk-live" }));
+  o.replaceChildren(...kids);
+}
+function markSync() {
+  arEl("mkGap").textContent = `${MK.gap} mm`;
+  const n = MK.list.length;
+  arEl("mkInfo").textContent = !MK.an ? arEl("mkInfo").textContent : n ? `${n} piece${n > 1 ? "s" : ""}` : "No pieces yet";
+}
+function markTool(t) {
+  MK.v.drawing = t === "draw";
+  arEl("mkTap").classList.toggle("on", t === "tap"); arEl("mkDraw").classList.toggle("on", t === "draw");
+}
+function markTap(P) {
+  if (!MK.an) return;
+  const hit = MK.list.findIndex((pc) => PP.pieces.hits(P, pc.poly));
+  if (hit >= 0) { MK.list.splice(hit, 1); markDraw(); return; }       // tap a marked piece: let it go
+  const poly = MK.an.at(P[0], P[1]);
+  if (!poly) { arEl("mkInfo").textContent = "No closed outline there: draw round it, or raise Close gaps"; return; }
+  MK.list.push(newPiece(poly, MK.list));
+  markDraw();
+}
+function markFindAll() {
+  if (!MK.an) return;
+  for (const poly of MK.an.find()) {
+    const nw = newPiece(poly, MK.list);
+    // skip what's already marked: its centre inside a marked piece, or a marked piece's centre inside it
+    if (MK.list.some((pc) => PP.pieces.inPoly(nw.c, pc.poly) || PP.pieces.inPoly(pc.c, poly))) continue;
+    MK.list.push(nw);
+  }
+  markDraw();
+}
+function bindMarker() {
+  MK.v = makeViewer(arEl("mkView"), arEl("mkSheet"), {
+    skip: "#mkZoom", onZoom: markOverlay, onTap: markTap,
+    onDraw: (pts, done) => {
+      MK.live = done ? null : pts;
+      if (done && pts && pts.length > 2) {
+        const poly = PP.pieces.simplify(pts, 0.5).map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]);
+        const [x0, y0, x1, y1] = PP.pieces.box(poly);
+        if ((x1 - x0) * (y1 - y0) > 100) MK.list.push(newPiece(poly, MK.list));
+      }
+      markOverlay(); markSync();
+    },
+  });
+  arEl("mkIn").onclick = () => MK.v.zoom(1.4);
+  arEl("mkOut").onclick = () => MK.v.zoom(1 / 1.4);
+  arEl("mkFit").onclick = () => { MK.v.fit = true; markDraw(); };
+  arEl("mkTap").onclick = () => markTool("tap");
+  arEl("mkDraw").onclick = () => markTool("draw");
+  arEl("mkFind").onclick = markFindAll;
+  arEl("mkClear").onclick = () => { MK.list = []; markDraw(); };
+  arEl("mkGapM").onclick = () => { MK.gap = Math.max(0, +(MK.gap - 0.5).toFixed(1)); if (MK.img) markAnalyse(); markSync(); };
+  arEl("mkGapP").onclick = () => { MK.gap = Math.min(10, +(MK.gap + 0.5).toFixed(1)); if (MK.img) markAnalyse(); markSync(); };
+  arEl("mkCancel").onclick = () => markClose(false);
+  arEl("mkDone").onclick = () => markClose(true);
+  addEventListener("resize", () => { if (!arEl("marker").hidden && MK.v.fit) markDraw(); });
+}
+bindMarker();
+
+// the Pieces flyout
+$("pcMark").onclick = markOpen;
+$("pcSheet").onchange = (e) => { const en = curPieces(); if (en) { en.sheet = e.target.checked; S.selPiece = null; buildPieces(); saveState(); } };
+$("pcAll").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => (pc.show = true)); pieceChanged(); buildPieceList(); } };
+$("pcUncut").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => (pc.show = !pc.cut)); S.selPiece = null; pieceChanged(); buildPieceList(); } };
+$("pcBack").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => Object.assign(pc, { dx: 0, dy: 0, rot: 0, flip: false })); pieceChanged(); } };
+$("pcForget").onclick = () => { delete S.pieces[lineKey()]; S.selPiece = null; buildPieces(); saveState(); };
 
 /* ================= start ================= */
 S.view = Object.assign(S.view, store.get("view", {}));
@@ -1600,5 +1907,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();

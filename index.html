@@ -83,36 +83,50 @@
   .ctl-only { display: none; }
 
   /* arrange pages: the whole join, full screen */
-  #arrange { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto 1fr auto;
+  #arrange, #marker { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto 1fr auto;
     background: var(--page); color: var(--text); font-size: 13px; }
-  #arrange[hidden] { display: none; }
-  #arrange header { display: flex; align-items: center; gap: 12px; padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
-  #arrange header h2 { margin: 0; font-size: 18px; font-weight: 600; }
-  #arrange header .meta { flex: 1; min-width: 0; }
-  #arrange header small { display: block; color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #arInfo { color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
-  #arView { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: #0b0b0b; }
-  #arView.panning { cursor: grabbing; }
-  #arSheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  #arSheet canvas { display: block; width: 100%; height: 100%; box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
-  #arOver { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-  #arOver .tile { fill: none; stroke: #d8a13a; stroke-dasharray: 5 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
-  #arOver .badge { fill: #d8a13a; }
-  #arOver .num { fill: #1a1300; font: 600 11px ui-monospace, monospace; }
-  #arOver .empty { fill: rgba(216,161,58,.08); }
-  #arOver .ruler { fill: var(--muted); font: 10px ui-monospace, monospace; }
-  #arZoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
-  #arZoom .btn { width: 36px; height: 36px; padding: 0; }
-  #arrange footer { display: flex; gap: 18px; align-items: flex-end; overflow-x: auto; white-space: nowrap;
+  #arrange[hidden], #marker[hidden] { display: none; }
+  #arrange header, #marker header { display: flex; align-items: center; gap: 12px; padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+  #arrange header h2, #marker header h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  #arrange header .meta, #marker header .meta { flex: 1; min-width: 0; }
+  #arrange header small, #marker header small { display: block; color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #arInfo, #mkInfo { color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+  #arView, #mkView { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: #0b0b0b; }
+  #arView.panning, #mkView.panning { cursor: grabbing; }
+  #arSheet, #mkSheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #arSheet canvas, #mkSheet canvas { display: block; width: 100%; height: 100%; box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
+  #arOver, #mkOver { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  #arOver .tile, #mkOver .tile { fill: none; stroke: #d8a13a; stroke-dasharray: 5 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  #arOver .badge, #mkOver .badge { fill: #d8a13a; }
+  #arOver .num, #mkOver .num { fill: #1a1300; font: 600 11px ui-monospace, monospace; }
+  #arOver .empty, #mkOver .empty { fill: rgba(216,161,58,.08); }
+  #arOver .ruler, #mkOver .ruler { fill: var(--muted); font: 10px ui-monospace, monospace; }
+  #arZoom, #mkZoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  #arZoom .btn, #mkZoom .btn { width: 36px; height: 36px; padding: 0; }
+  #arrange footer, #marker footer { display: flex; gap: 18px; align-items: flex-end; overflow-x: auto; white-space: nowrap;
     padding: 8px max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); border-top: 1px solid var(--line); }
-  #arrange footer .grp { display: flex; flex-direction: column; gap: 4px; }
-  #arrange footer .grp > span { color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
-  #arrange footer .ctl { display: flex; align-items: center; gap: 4px; }
-  #arrange footer .val { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
-  #arrange footer .btn { padding: 5px 9px; }
-  #arrange footer .btn.on { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
-  #arrange footer input[type=range] { width: 130px; }
+  #arrange footer .grp, #marker footer .grp { display: flex; flex-direction: column; gap: 4px; }
+  #arrange footer .grp > span, #marker footer .grp > span { color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+  #arrange footer .ctl, #marker footer .ctl { display: flex; align-items: center; gap: 4px; }
+  #arrange footer .val, #marker footer .val { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+  #arrange footer .btn, #marker footer .btn { padding: 5px 9px; }
+  #arrange footer .btn.on, #marker footer .btn.on { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
+  #arrange footer input[type=range], #marker footer input[type=range] { width: 130px; }
   #arPages { width: 76px; }
+  #mkOver .mk-piece { fill: rgba(92, 194, 173, .22); stroke: #2f9e88; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  #mkOver .mk-num { fill: #0b4d40; font-weight: 700; font-family: ui-monospace, monospace; }
+  #mkOver .mk-live { fill: none; stroke: #d8a13a; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+  #mkCanvas { image-rendering: auto; }
+  /* pieces on the table */
+  #pieceLayer { position: absolute; left: 0; top: 0; isolation: isolate; }
+  /* multiply among the pieces only (isolated): a piece's paper doesn't cover its neighbour's lines */
+  #pieceLayer .piece { position: absolute; display: block; mix-blend-mode: multiply; }
+  #pieceLayer .piece.sel { filter: drop-shadow(0 0 1.5px #ff3b6b) drop-shadow(0 0 1.5px #ff3b6b); }
+  #pieceLayer .piece.cut { opacity: .3; }
+  body.pieces-on #pattern > canvas:not(.piece), body.pieces-on #erase, body.pieces-on #measure { visibility: hidden; }
+  .pc-row { gap: 6px; }
+  .pc-row .pc-name { flex: 1; text-align: left; }
+  .pc-row.sel .pc-name { border-color: var(--accent); }
   #measure { overflow: visible; pointer-events: none; }
   #measure .m-line { stroke: #5fd8ff; stroke-width: 1; }
   #measure .m-end { fill: #5fd8ff; }
@@ -311,6 +325,31 @@
     <div class="grp"><span>Up and down</span><div class="ctl"><button class="btn" data-ar="gapY:-0.5">−</button><input type="range" id="arGapY" min="-40" max="20" step="0.5" aria-label="Up and down, mm"><button class="btn" data-ar="gapY:0.5">+</button><b class="val" id="arGapYv"></b></div></div>
   </footer>
 </div>
+
+<div id="marker" hidden>
+  <header>
+    <div class="meta"><small id="mkName"></small><h2>Mark the pieces</h2></div>
+    <span id="mkInfo"></span>
+    <button class="btn" id="mkCancel">Cancel</button>
+    <button class="btn primary" id="mkDone">Done</button>
+  </header>
+  <div id="mkView">
+    <div id="mkSheet"><canvas id="mkCanvas"></canvas><svg id="mkOver"></svg></div>
+    <div id="mkZoom">
+      <button class="btn" id="mkIn" title="Zoom in" aria-label="Zoom in">+</button>
+      <button class="btn" id="mkOut" title="Zoom out" aria-label="Zoom out">−</button>
+      <button class="btn" id="mkFit" title="Fit" aria-label="Fit the whole sheet">⤢</button>
+    </div>
+  </div>
+  <footer>
+    <div class="grp"><span>Tool</span><div class="ctl">
+      <button class="btn" id="mkTap" title="Tap inside a piece to take it; tap a marked piece to let it go">Tap a piece</button>
+      <button class="btn" id="mkDraw" title="Draw round a piece the finder can't close">Draw round</button></div></div>
+    <div class="grp"><span>Close gaps up to</span><div class="ctl"><button class="btn" id="mkGapM" aria-label="Smaller">−</button><b class="val" id="mkGap"></b><button class="btn" id="mkGapP" aria-label="Bigger">+</button></div></div>
+    <div class="grp"><span>All at once</span><div class="ctl"><button class="btn" id="mkFind">Find all pieces</button><button class="btn" id="mkClear">Clear</button></div></div>
+    <p class="hint" style="margin:0;white-space:normal;max-width:360px">Tap inside each piece you want. If a tap takes too little, raise Close gaps; if two pieces join up, lower it, or draw round.</p>
+  </footer>
+</div>
 <!-- lens correction filter for #stage (see applyLens) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <filter id="lens" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
@@ -359,6 +398,7 @@
       <button class="rb page-only" data-fly="layers" aria-expanded="false" aria-label="Layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/></svg><span>Layers</span></button>
       <button class="rb page-only" data-fly="position" aria-expanded="false" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><span>Move</span></button>
       <button class="rb page-only" data-fly="measure" aria-expanded="false" aria-label="Measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5L16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>Measure</span></button>
+      <button class="rb page-only" data-fly="pieces" aria-expanded="false" aria-label="Pieces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 4l7 3-3 7-6-3zM6 14l6 1-1 6-6-2z"/></svg><span>Pieces</span></button>
       <button class="rb page-only" data-fly="erase" aria-expanded="false" aria-label="Hide cut pieces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h12M5.5 14.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 18H8.5l-3-3a.7.7 0 0 1 0-.5zM10 10l5 5"/></svg><span>Hide</span></button>
       <button class="rb page-only" data-fly="overview" aria-expanded="false" aria-label="Map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2.5 6 2.5 6-2.5v14.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 3.5v14.5M15 6v14.5"/></svg><span>Map</span></button>
       <button class="rb" data-fly="lines" aria-expanded="false" aria-label="Lines"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 17.5h16" stroke-width="3.2"/></svg><span>Lines</span></button>
@@ -531,6 +571,20 @@
         <div id="lines"></div>
       </fieldset>
     </section>
+    <section class="fly page-only" data-fly="pieces">
+      <fieldset class="page-only">
+        <legend>Pieces</legend>
+        <div class="row"><button class="btn primary" id="pcMark">Mark pieces…</button></div>
+        <p class="hint" id="pcStale" hidden>These pieces were marked when the pages were joined differently, so they no longer fit. Mark them again.</p>
+        <div id="pcList"></div>
+        <div id="pcTools">
+          <div class="row"><label class="hint" style="margin:0"><input type="checkbox" id="pcSheet"> Show the whole sheet instead</label></div>
+          <div class="row"><button class="btn small" id="pcAll">Show all</button><button class="btn small" id="pcUncut">Show only uncut</button>
+            <button class="btn small" id="pcBack">Put all back</button><button class="btn small" id="pcForget">Forget pieces</button></div>
+        </div>
+        <p class="hint">Mark each piece once, then move it on its own: tap a piece on the table to pick it, drag it, turn it with two fingers. Drag the empty table to move everything. Move turns and mirrors the picked piece.</p>
+      </fieldset>
+    </section>
     <section class="fly page-only" data-fly="erase">
       <fieldset class="page-only">
         <legend>Hide cut pieces</legend>
@@ -616,6 +670,7 @@
 <script src="js/autocal.js"></script>
 <script src="js/store.js"></script>
 <script src="js/render.js"></script>
+<script src="js/pieces.js"></script>
 <script src="js/projects.js"></script>
 <script src="js/app.js"></script>
 </body>
