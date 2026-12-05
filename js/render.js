@@ -58,6 +58,71 @@ PP.render = (() => {
     }
   }
 
+  // Remember every stroked path, and leave out the ones the user removed.
+  // pdf.js 3 builds paths with moveTo/lineTo/bezierCurveTo on this context, so the points are
+  // caught here in page millimetres (device px / q). A path's key is its page, first and last
+  // point and point count: the same at any zoom and with any layers hidden.
+  // Kept cheap, since a big pattern has 100k+ of these calls: each subpath is one flat array of
+  // numbers, x,y for a point and NaN,c1x,c1y,c2x,c2y,x,y for a curve; flattenPath() turns it into
+  // points only when someone taps.
+  const keyNum = (v) => Math.floor(v * 100 + 0.3141);    // 0.01 mm, boundary away from round values
+  function trackPaths(ctx, q, pageNo, hide, out) {
+    const P = CanvasRenderingContext2D.prototype;
+    let A = 0, B = 0, C = 0, D = 0, E = 0, F = 0, fresh = false;    // current transform / q
+    let path = [], cur = null, lx = 0, ly = 0, has = false, n = 0;
+    const tf = () => { const m = ctx.getTransform(); A = m.a / q; B = m.b / q; C = m.c / q; D = m.d / q; E = m.e / q; F = m.f / q; fresh = true; };
+    for (const k of ["setTransform", "resetTransform", "transform", "translate", "scale", "rotate", "save", "restore"]) {
+      const f = P[k];
+      ctx[k] = function (a, b, c, d, e, g) { fresh = false; return f.call(this, a, b, c, d, e, g); };
+    }
+    const push = (x, y) => { cur.push(A * x + C * y + E, B * x + D * y + F); };
+    const open = () => { if (!fresh) tf(); if (!cur) { cur = []; path.push(cur); if (has) push(lx, ly); } };
+    ctx.beginPath = function () { path = []; cur = null; has = false; n = 0; return P.beginPath.call(this); };
+    ctx.moveTo = function (x, y) { if (!fresh) tf(); cur = []; path.push(cur); push(x, y); lx = x; ly = y; has = true; n++; return P.moveTo.call(this, x, y); };
+    ctx.lineTo = function (x, y) { open(); push(x, y); lx = x; ly = y; has = true; n++; return P.lineTo.call(this, x, y); };
+    ctx.bezierCurveTo = function (a, b, c, d, x, y) {
+      open(); cur.push(NaN); push(a, b); push(c, d); push(x, y); lx = x; ly = y; has = true; n++;
+      return P.bezierCurveTo.call(this, a, b, c, d, x, y);
+    };
+    ctx.quadraticCurveTo = function (a, b, x, y) {      // as a cubic
+      open(); cur.push(NaN); push(lx + 2 / 3 * (a - lx), ly + 2 / 3 * (b - ly)); push(x + 2 / 3 * (a - x), y + 2 / 3 * (b - y)); push(x, y);
+      lx = x; ly = y; has = true; n++;
+      return P.quadraticCurveTo.call(this, a, b, x, y);
+    };
+    ctx.rect = function (x, y, w, h) {
+      if (!fresh) tf();
+      cur = []; path.push(cur); push(x, y); push(x + w, y); push(x + w, y + h); push(x, y + h); push(x, y);
+      cur = null; lx = x; ly = y; has = true; n += 5;
+      return P.rect.call(this, x, y, w, h);
+    };
+    ctx.closePath = function () { if (cur && cur.length > 1) cur.push(cur[0], cur[1]); return P.closePath.call(this); };
+    ctx.stroke = function (p2) {
+      if (p2 !== undefined || !n) return p2 === undefined ? P.stroke.call(this) : P.stroke.call(this, p2);
+      const f = path.find((c) => c.length), l = path[path.length - 1];
+      const key = `${pageNo}:${keyNum(f[0])},${keyNum(f[1])}:${keyNum(l[l.length - 2])},${keyNum(l[l.length - 1])}:${n}`;
+      if (hide && hide.has(key)) return;
+      out.push({ key, path });
+      return P.stroke.call(this);
+    };
+  }
+  // A tracked subpath as points [[x, y], ...], curves cut into 8 pieces
+  function flattenPath(c) {
+    const pts = [];
+    for (let i = 0; i < c.length;) {
+      if (c[i] !== c[i]) {            // NaN: a curve from the last point
+        const [x0, y0] = pts[pts.length - 1] || [c[i + 5], c[i + 6]];
+        const [a, b, cc, d, x, y] = c.slice(i + 1, i + 7);
+        for (let k = 1; k <= 8; k++) {
+          const t = k / 8, u = 1 - t;
+          pts.push([u * u * u * x0 + 3 * u * u * t * a + 3 * u * t * t * cc + t * t * t * x,
+                    u * u * u * y0 + 3 * u * u * t * b + 3 * u * t * t * d + t * t * t * y]);
+        }
+        i += 7;
+      } else { pts.push([c[i], c[i + 1]]); i += 2; }
+    }
+    return pts;
+  }
+
   // Render one PDF page to a canvas whose CSS size is in millimetres.
   // pxPerMM: how many canvas pixels to use per millimetre (match the projector).
   // turn: extra clockwise rotation in degrees, for pages printed sideways
@@ -66,18 +131,20 @@ PP.render = (() => {
   const densityFor = (wMM, hMM, pxPerMM) => Math.min(Math.sqrt(MAX_CANVAS_PX / (wMM * hMM)), Math.max(1, pxPerMM));
 
   // Draw one page into a fresh canvas at q canvas-px per mm.
-  function drawPage(page, q, { pxPerMM, occ, minLineDevicePx = 0, color = null, turn = 0 }) {
+  function drawPage(page, q, { pxPerMM, occ, minLineDevicePx = 0, color = null, turn = 0, hide = null }) {
     const viewport = page.getViewport({ scale: q * PT_MM, rotation: rotOf(page, turn) });
     const canvas = document.createElement("canvas");
     canvas.width = Math.floor(viewport.width); canvas.height = Math.floor(viewport.height);
     const ctx = canvas.getContext("2d");
     // minLineDevicePx is in projector pixels; one projector pixel is (q / pxPerMM) canvas px
     patchContext(ctx, { minLinePx: minLineDevicePx * q / pxPerMM, color, paper: "#000000" });
+    const strokes = [];
+    trackPaths(ctx, q, page.pageNumber, hide, strokes);
     const task = page.render({
       canvasContext: ctx, viewport, background: color ? CLEAR : "#ffffff",
       optionalContentConfigPromise: Promise.resolve(occ),
     });
-    return { canvas, task };
+    return { canvas, task, strokes };
   }
 
   // color: null keeps the PDF's colours on white; a colour draws every line in it on black.
@@ -85,9 +152,10 @@ PP.render = (() => {
   async function renderPage(page, opts) {
     const { w: wMM, h: hMM } = pageMM(page);
     const q = densityFor(wMM, hMM, opts.pxPerMM);
-    const { canvas, task } = drawPage(page, q, opts);
+    const { canvas, task, strokes } = drawPage(page, q, opts);
     canvas.style.width = wMM + "px"; canvas.style.height = hMM + "px";
-    return { canvas, wMM, hMM, task, done: task.promise.then(() => canvas) };
+    strokes.dx = strokes.dy = 0;
+    return { canvas, wMM, hMM, task, strokes: [strokes], done: task.promise.then(() => canvas) };
   }
 
   // Where tile i goes. Pages fill row by row, or column by column (byCol: 1 2 3 go down
@@ -139,6 +207,7 @@ PP.render = (() => {
     if (!opts.color) { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
     let cancelled = false, inner = null;
     const task = { cancel() { cancelled = true; if (inner) inner.cancel(); } };
+    const strokes = [];      // per tile: the page's paths, its offset on the sheet and the part shown
     const done = (async () => {
       for (let i = 0; i < pages.length; i++) {
         if (!pages[i]) continue;
@@ -148,11 +217,14 @@ PP.render = (() => {
         inner = p.task;
         await p.task.promise;
         drawTile(ctx, q, lay, i, p.canvas, q, opts.color);
+        const [tx, ty] = lay.pos(i);
+        Object.assign(p.strokes, { dx: tx - lay.trim.l, dy: ty - lay.trim.t, clip: [tx, ty, lay.cw, lay.ch] });
+        strokes.push(p.strokes);
       }
       return canvas;
     })();
-    return { canvas, wMM, hMM, task, done };
+    return { canvas, wMM, hMM, task, strokes, done };
   }
 
-  return { renderPage, renderStitched, tileGrid, sheetLayout, drawTile, drawPage, pageMM, PT_MM };
+  return { renderPage, renderStitched, tileGrid, sheetLayout, drawTile, drawPage, flattenPath, pageMM, PT_MM };
 })();
