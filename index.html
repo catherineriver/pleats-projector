@@ -123,6 +123,16 @@
   #pieceLayer .piece { position: absolute; display: block; mix-blend-mode: multiply; }
   #pieceLayer .piece.sel { filter: drop-shadow(0 0 1.5px #ff3b6b) drop-shadow(0 0 1.5px #ff3b6b); }
   #pieceLayer .piece.cut { opacity: .3; }
+  #pieceLayer .piece-mirror { position: absolute; display: block; mix-blend-mode: multiply; }
+  #pieceLayer .piece-mirror.sel { filter: drop-shadow(0 0 1.5px #ff3b6b) drop-shadow(0 0 1.5px #ff3b6b); }
+  #pieceLayer .piece-mirror.cut { opacity: .3; }
+  #pieceGuide { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+  #pieceGuide line { stroke: #ff3b6b; stroke-width: .6px; vector-effect: non-scaling-stroke; }
+  #pieceGuide line.grain { stroke-dasharray: 8 5; }
+  #pieceGuide line.fold { stroke-dasharray: 2 3; stroke-width: 1px; }
+  #pieceGuide line.live { stroke: #2a9d8f; stroke-width: 1px; }
+  .pc-picked { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .pc-picked .btn.on { border-color: var(--chip-on); }
   body.pieces-on #pattern > canvas:not(.piece), body.pieces-on #erase, body.pieces-on #measure { visibility: hidden; }
   .pc-row { gap: 6px; }
   .pc-row .pc-name { flex: 1; text-align: left; }
@@ -586,12 +596,20 @@
         <div class="row"><button class="btn primary" id="pcMark">Mark pieces…</button></div>
         <p class="hint" id="pcStale" hidden>These pieces were marked when the pages were joined differently, so they no longer fit. Mark them again.</p>
         <div id="pcList"></div>
+        <div id="pcPicked" class="pc-picked" hidden>
+          <div class="hint" id="pcPickedName"></div>
+          <div class="row"><button class="btn small" id="pcGrain" title="Tap the grainline printed on the piece: it turns to lie along the table">Grainline…</button>
+            <button class="btn small" id="pcFold" title="Tap the edge that goes on the fold: the other half appears">Fold line…</button>
+            <button class="btn small" id="pcUnfold">No fold</button></div>
+          <div class="row"><span class="hint" style="margin:0">Grain</span><button class="btn small" id="pcAlong" title="Grainline along the table">Along</button><button class="btn small" id="pcAcross" title="Grainline across the table">Across</button><button class="btn small" id="pcBias" title="Grainline at 45°, on the bias">Bias 45°</button></div>
+        </div>
         <div id="pcTools">
           <div class="row"><label class="hint" style="margin:0"><input type="checkbox" id="pcSheet"> Show the whole sheet instead</label></div>
           <div class="row"><button class="btn small" id="pcAll">Show all</button><button class="btn small" id="pcUncut">Show only uncut</button>
             <button class="btn small" id="pcBack">Put all back</button><button class="btn small" id="pcForget">Forget pieces</button></div>
         </div>
-        <p class="hint">Mark each piece once, then move it on its own: tap a piece on the table to pick it, drag it, turn it with two fingers. Drag the empty table to move everything. Move turns and mirrors the picked piece.</p>
+        <p class="hint">Mark each piece once, then move it on its own: tap a piece on the table to pick it, drag it, turn it with two fingers. Drag the empty table to move everything. Move turns and mirrors the picked piece.
+          <b>Grainline</b>: tap the printed grainline and the piece turns to lie along the table. <b>Fold line</b>: tap the edge that goes on the fold.</p>
       </fieldset>
     </section>
     <section class="fly page-only" data-fly="erase">

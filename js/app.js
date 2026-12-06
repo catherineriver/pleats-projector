@@ -752,7 +752,10 @@ const segDist = (p, a, b) => {
 function lineAt(x, y, px = 14) {
   let P = screenToSheet(x, y), Q = screenToSheet(x + 1, y);
   const pc = pieceAtSheet(P);
-  if (pc) { P = sheetToPiece(pc, P); Q = sheetToPiece(pc, Q); }
+  if (pc) {      // on the mirrored half of a piece cut on the fold, look at the matching place on the piece
+    const u = sheetToPiece(pc, P), l = pieceLocal(pc, P), mirrored = l[0] !== u[0] || l[1] !== u[1];
+    P = l; Q = sheetToPiece(pc, Q); if (mirrored) Q = mirrorPt(pc, Q);
+  }
   let best = px * (Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 0.1), hit = null;
   for (const tile of S.strokes) {
     const p = [P[0] - tile.dx, P[1] - tile.dy];
@@ -813,20 +816,36 @@ function sheetToPiece(pc, [X, Y]) {
   const a = pc.rot * Math.PI / 180, f = pc.flip ? -1 : 1, x0 = X - pc.c[0] - pc.dx, y0 = Y - pc.c[1] - pc.dy;
   return [pc.c[0] + (Math.cos(a) * x0 + Math.sin(a) * y0) * f, pc.c[1] - Math.sin(a) * x0 + Math.cos(a) * y0];
 }
+// A piece cut on the fold shows its other half too: its outline mirrored about the fold line.
+// Reflecting twice is no change, so the same function maps both ways.
+function mirrorPt(pc, [u, v]) {
+  const [[ax, ay], [bx, by]] = pc.fold, vx = bx - ax, vy = by - ay, L = vx * vx + vy * vy || 1;
+  const t = ((u - ax) * vx + (v - ay) * vy) / L, fx = ax + t * vx, fy = ay + t * vy;
+  return [2 * fx - u, 2 * fy - v];
+}
+// where on the piece (as marked) a sheet point is, through the mirrored half if that's where it is
+function pieceLocal(pc, P) {
+  const u = sheetToPiece(pc, P);
+  if (PP.pieces.hits(u, pc.poly) || !pc.fold) return u;
+  const m = mirrorPt(pc, u);
+  return PP.pieces.hits(m, pc.poly) ? m : u;
+}
 // the topmost shown piece under a sheet point
 function pieceAtSheet(P) {
   if (!piecesOn()) return null;
   const list = curPieces().list;
   for (let i = list.length - 1; i >= 0; i--) {
     const pc = list[i];
-    if (pc.show && PP.pieces.hits(sheetToPiece(pc, P), pc.poly)) return pc;
+    if (pc.show && PP.pieces.hits(pieceLocal(pc, P), pc.poly)) return pc;
   }
   return null;
 }
 const screenToSheet = (x, y) => matToPat(screenToMat(x, y));
 // Cut every piece out of the freshly rendered sheet
-function buildPieces(base = $("pattern").querySelector("canvas:not(.piece)")) {
-  pieceLayer.replaceChildren(); pieceEls.clear();
+const mirrorEls = new Map();
+const pieceGuide = svgEl("svg", { id: "pieceGuide" });
+function buildPieces(base = $("pattern").querySelector("canvas:not(.piece):not(.piece-mirror)")) {
+  pieceLayer.replaceChildren(); pieceEls.clear(); mirrorEls.clear();
   const on = piecesOn();
   body.classList.toggle("pieces-on", on);
   const wMM = base ? parseFloat(base.style.width) : 0;     // S.pat.w may not be set yet on the first render
@@ -846,7 +865,15 @@ function buildPieces(base = $("pattern").querySelector("canvas:not(.piece)")) {
         transformOrigin: `${pc.c[0] - bx}px ${pc.c[1] - by}px` });
       pieceEls.set(pc.id, c);
       pieceLayer.append(c);
+      if (pc.fold) {
+        const m = document.createElement("canvas");
+        m.width = c.width; m.height = c.height; m.getContext("2d").drawImage(c, 0, 0);
+        m.className = "piece-mirror"; m.style.cssText = c.style.cssText;
+        mirrorEls.set(pc.id, m);
+        pieceLayer.append(m);
+      }
     }
+    pieceLayer.append(pieceGuide);
   }
   placePieces();
   buildPieceList();
@@ -856,13 +883,39 @@ function placePieces() {
   for (const pc of curPieces().list) {
     const el = pieceEls.get(pc.id);
     if (!el) continue;
-    el.style.transform = `translate(${pc.dx}px, ${pc.dy}px) rotate(${pc.rot}deg) scaleX(${pc.flip ? -1 : 1})`;
-    el.hidden = !pc.show;
-    el.classList.toggle("sel", pc.id === S.selPiece);
-    el.classList.toggle("cut", !!pc.cut);
+    const t = `translate(${pc.dx}px, ${pc.dy}px) rotate(${pc.rot}deg) scaleX(${pc.flip ? -1 : 1})`;
+    el.style.transform = t;
+    const m = mirrorEls.get(pc.id);
+    if (m) {      // the same, then reflected about the fold (in the piece's own frame, from its centre)
+      const [[ax, ay], [bx, by]] = pc.fold, px = ax - pc.c[0], py = ay - pc.c[1], th = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+      m.style.transform = `${t} translate(${px}px, ${py}px) rotate(${th}deg) scaleY(-1) rotate(${-th}deg) translate(${-px}px, ${-py}px)`;
+    }
+    for (const e of m ? [el, m] : [el]) {
+      e.hidden = !pc.show;
+      e.classList.toggle("sel", pc.id === S.selPiece);
+      e.classList.toggle("cut", !!pc.cut);
+    }
   }
+  drawGuides();
   syncRotInput();
   drawMini();
+}
+// The picked piece's grainline runs right across the table, to measure to the selvedge from;
+// a fold line is drawn where the two halves meet.
+function drawGuides(live) {
+  const out = [], L = 4000;
+  const line = (a, b, cls) => out.push(svgEl("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: cls }));
+  for (const pc of piecesOn() ? curPieces().list : []) {
+    if (!pc.show) continue;
+    if (pc.fold) line(pieceToSheet(pc, pc.fold[0]), pieceToSheet(pc, pc.fold[1]), "fold");
+    if (pc.grain && pc.id === S.selPiece) {
+      const a = pieceToSheet(pc, pc.grain[0]), b = pieceToSheet(pc, pc.grain[1]), n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const ux = (b[0] - a[0]) / n * L, uy = (b[1] - a[1]) / n * L;
+      line([a[0] - ux, a[1] - uy], [a[0] + ux, a[1] + uy], "grain");
+    }
+  }
+  if (live) line(live[0], live[1], "live");
+  pieceGuide.replaceChildren(...out);
 }
 function pieceChanged() { placePieces(); saveState(); }
 // the Move controls work on the picked piece, or the whole pattern when none is picked
@@ -874,6 +927,79 @@ function pickPiece(pc) {
   S.selPiece = pc ? pc.id : null;
   placePieces(); buildPieceList();
 }
+// The PDF's own straight line under a tap, or along a drag, in the piece's frame (sheet mm as
+// marked). Snapping to the drawn line puts the fold exactly on the edge, not a fingertip off it.
+function straightLine(a, b, tol) {
+  const drag = Math.hypot(b[0] - a[0], b[1] - a[1]) > 4, dir = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  let best = null, bestD = tol;
+  for (const tile of S.strokes) for (const s of tile) for (const raw of s.path) {
+    const poly = (s.flat = s.flat || new Map()).get(raw) || s.flat.set(raw, render.flattenPath(raw)).get(raw);
+    for (let i = 1; i < poly.length; i++) {
+      const p = [poly[i - 1][0] + tile.dx, poly[i - 1][1] + tile.dy], q = [poly[i][0] + tile.dx, poly[i][1] + tile.dy];
+      if (tile.clip) { const [cx, cy, cw, ch] = tile.clip, m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; if (m[0] < cx || m[1] < cy || m[0] > cx + cw || m[1] > cy + ch) continue; }
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 8) continue;
+      let d;
+      if (drag) {
+        let da = Math.abs(normDeg((Math.atan2(q[1] - p[1], q[0] - p[0]) - dir) * 180 / Math.PI)); da = Math.min(da, 180 - da);
+        if (da > 5) continue;
+        d = (segDist(p, a, b) + segDist(q, a, b) + segDist(a, p, q) + segDist(b, p, q)) / 4;
+      } else d = segDist(a, p, q);
+      if (d < bestD || (d === bestD && best && len > best.len)) { bestD = d; best = { p, q, len }; }
+    }
+  }
+  if (!best) return drag ? [a, b] : null;
+  if (!drag) return [best.p, best.q];
+  // the drawn line, as long as the drag
+  const { p, q, len } = best, ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
+  const at = (r) => { const t = (r[0] - p[0]) * ux + (r[1] - p[1]) * uy; return [p[0] + t * ux, p[1] + t * uy]; };
+  return [at(a), at(b)];
+}
+const round2 = (pt) => pt.map((v) => +v.toFixed(2));
+// Grainline on the table: turn the piece so its grainline lies along the table's length,
+// across it, or on the bias. Measured on the mat, so turning or mirroring the whole pattern counts.
+function alignGrain(pc, how = "along") {
+  if (!pc || !pc.grain) return;
+  const a = patToMat(pieceToSheet(pc, pc.grain[0])), b = patToMat(pieceToSheet(pc, pc.grain[1]));
+  const { w, h } = matMM(), base = w >= h ? 0 : 90;
+  const target = base + { along: 0, across: 90, bias: 45 }[how];
+  let d = normDeg(target - Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI);
+  if (d > 90) d -= 180; else if (d <= -90) d += 180;       // a grainline has no direction
+  pc.rot = +normDeg(pc.rot + d * (S.pat.flip ? -1 : 1)).toFixed(2);
+  pc.grainHow = how;
+  pieceChanged(); buildPieceList();
+}
+function setPieceTool(what) {
+  if (what && !selPiece()) { status("Pick a piece on the table first"); what = null; }
+  if (what) { setMeasuring(false); setErasing(false); }
+  S.pieceTool = what || null;
+  body.classList.toggle("piece-tool", !!what);
+  $("pcGrain").classList.toggle("primary", what === "grain");
+  $("pcFold").classList.toggle("primary", what === "fold");
+  if (what) status(what === "grain" ? "Tap the grainline printed on the piece, or drag along it" : "Tap the edge of the piece that goes on the fold");
+}
+function pieceToolPointer(e) {
+  const st = $("stage"), pc = selPiece(), what = S.pieceTool;
+  if (!pc) { setPieceTool(null); return; }
+  const s0 = screenToSheet(e.clientX, e.clientY);
+  let s1 = s0;
+  try { st.setPointerCapture(e.pointerId); } catch (_) {}
+  const move = (ev) => { s1 = screenToSheet(ev.clientX, ev.clientY); drawGuides([s0, s1]); };
+  const up = () => {
+    st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.removeEventListener("pointercancel", up);
+    const P = screenToSheet(e.clientX, e.clientY), Q = screenToSheet(e.clientX + 14, e.clientY);
+    const tol = Math.max(2, Math.hypot(Q[0] - P[0], Q[1] - P[1]));   // ~14 screen px, at least 2 mm
+    const ln = straightLine(pieceLocal(pc, s0), pieceLocal(pc, s1), tol);
+    drawGuides();
+    if (!ln) { status("No straight line there: tap right on the line, or drag along it"); return; }
+    pc[what] = [round2(ln[0]), round2(ln[1])];
+    setPieceTool(null);
+    if (what === "grain") alignGrain(pc, pc.grainHow || "along");
+    else { buildPieces(); saveState(); status("Fold set: the other half is shown mirrored"); }
+  };
+  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+}
+
 // the list in the Pieces flyout
 function buildPieceList() {
   const box = $("pcList");
@@ -883,6 +1009,15 @@ function buildPieceList() {
   $("pcTools").hidden = !(e && e.list.length) || stale;
   $("pcSheet").checked = !!(e && e.sheet);
   $("pcMark").textContent = e && e.list.length && !stale ? "Mark pieces again…" : "Mark pieces…";
+  const pk = selPiece();
+  $("pcPicked").hidden = !pk;
+  if (pk) {
+    $("pcPickedName").textContent = `Piece ${e.list.indexOf(pk) + 1}`;
+    for (const [id, how] of [["pcAlong", "along"], ["pcAcross", "across"], ["pcBias", "bias"]]) {
+      $(id).disabled = !pk.grain; $(id).classList.toggle("on", !!pk.grain && (pk.grainHow || "along") === how);
+    }
+    $("pcUnfold").disabled = !pk.fold;
+  }
   if (!e || stale) { box.replaceChildren(); return; }
   box.replaceChildren(...e.list.map((pc, i) => {
     const row = d.createElement("div"); row.className = "row pc-row" + (pc.id === S.selPiece ? " sel" : "");
@@ -1235,6 +1370,7 @@ $("stage").addEventListener("pointerdown", (e) => {
   if (S.erasing === "line") { lineDelPointer(e); return; }
   if (S.erasing) { erasePointer(e); return; }
   if (S.measuring) { measurePointer(e); return; }
+  if (S.pieceTool) { pieceToolPointer(e); return; }
   const st = $("stage");
   try { st.setPointerCapture(e.pointerId); } catch (_) {}
   st.classList.add("dragging");
@@ -1332,9 +1468,17 @@ function drawMini() {
         if (!pc.show) continue;
         g.save();
         g.translate(pc.c[0] + pc.dx, pc.c[1] + pc.dy); g.rotate(pc.rot * Math.PI / 180); g.scale(pc.flip ? -1 : 1, 1); g.translate(-pc.c[0], -pc.c[1]);
-        PP.pieces.pathOf(g, pc.poly); g.clip();
         g.globalAlpha = pc.cut ? 0.3 : 1;
-        g.drawImage(thumb, 0, 0, p.w, p.h);
+        for (const half of pc.fold ? [0, 1] : [0]) {
+          g.save();
+          if (half) {       // reflect about the fold line
+            const [[ax, ay], [bx, by]] = pc.fold, th = Math.atan2(by - ay, bx - ax);
+            g.translate(ax, ay); g.rotate(th); g.scale(1, -1); g.rotate(-th); g.translate(-ax, -ay);
+          }
+          PP.pieces.pathOf(g, pc.poly); g.clip();
+          g.drawImage(thumb, 0, 0, p.w, p.h);
+          g.restore();
+        }
         g.restore();
       }
       g.translate(p.w / 2, p.h / 2);
@@ -1636,6 +1780,7 @@ function onKey(e) {
   if (k === "f" || k === "F") $("flipH").click();
   if ((k === "m" || k === "M") && S.pdf) { setErasing(false); setMeasuring(!S.measuring); }
   if (k === "Escape" && S.measuring) setMeasuring(false);
+  if (k === "Escape" && S.pieceTool) setPieceTool(null);
 }
 
 /* ================= full-screen sheet views (arrange pages, mark pieces) ================= */
@@ -1957,6 +2102,12 @@ $("pcSheet").onchange = (e) => { const en = curPieces(); if (en) { en.sheet = e.
 $("pcAll").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => (pc.show = true)); pieceChanged(); buildPieceList(); } };
 $("pcUncut").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => (pc.show = !pc.cut)); S.selPiece = null; pieceChanged(); buildPieceList(); } };
 $("pcBack").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => Object.assign(pc, { dx: 0, dy: 0, rot: 0, flip: false })); pieceChanged(); } };
+$("pcGrain").onclick = () => setPieceTool(S.pieceTool === "grain" ? null : "grain");
+$("pcFold").onclick = () => setPieceTool(S.pieceTool === "fold" ? null : "fold");
+$("pcAlong").onclick = () => alignGrain(selPiece(), "along");
+$("pcAcross").onclick = () => alignGrain(selPiece(), "across");
+$("pcBias").onclick = () => alignGrain(selPiece(), "bias");
+$("pcUnfold").onclick = () => { const pc = selPiece(); if (pc) { pc.fold = null; buildPieces(); saveState(); } };
 $("pcForget").onclick = () => { delete S.pieces[lineKey()]; S.selPiece = null; buildPieces(); saveState(); };
 
 /* ================= start ================= */
@@ -1972,5 +2123,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { HIST, histStep, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { pickPiece, HIST, histStep, alignGrain, mirrorPt, pieceLocal, straightLine, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();
