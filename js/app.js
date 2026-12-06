@@ -3,6 +3,7 @@
 "use strict";
 (() => {
 const { geo, store, render, projects } = PP;
+const { t, tn } = PP.i18n;
 // The panel can move into its own window (see "control window"), so look there too
 let ctl = null;
 const $ = (id) => document.getElementById(id) || (ctl && !ctl.closed ? ctl.document.getElementById(id) : null);
@@ -141,7 +142,7 @@ let badTimer;
 function flashBad() {
   body.classList.add("bad-quad");
   $("calMsg").style.color = "";
-  $("calMsg").textContent = "Corners must stay in order: top-left, top-right, bottom-right, bottom-left.";
+  $("calMsg").textContent = t("Corners must stay in order: top-left, top-right, bottom-right, bottom-left.");
   clearTimeout(badTimer);
   badTimer = setTimeout(() => { body.classList.remove("bad-quad"); $("calMsg").textContent = ""; }, 1600);
 }
@@ -197,7 +198,8 @@ function usePreset() {
   const now = screenNow();
   $("calMsg").style.color = "";
   if (p.screen && (Math.abs(p.screen.w - now.w) > 2 || Math.abs(p.screen.h - now.h) > 2))
-    $("calMsg").textContent = `“${p.name}” was made at ${p.screen.w}×${p.screen.h}${p.screen.fullscreen ? " full screen" : ""}; this window is ${now.w}×${now.h}. Match that first, or re-check the corners.`;
+    $("calMsg").textContent = t("“{name}” was made at {was}; this window is {now}. Match that first, or re-check the corners.",
+      { name: p.name, was: `${p.screen.w}×${p.screen.h}${p.screen.fullscreen ? t(" full screen") : ""}`, now: `${now.w}×${now.h}` });
 }
 function deletePreset() {
   const all = presets(), n = $("presetSel").value;
@@ -224,7 +226,7 @@ function showDots(on = !dotsOn()) {
   }
   if (!on) stopCamera();
   body.classList.toggle("dots-on", on); el.hidden = !on;
-  $("dotsBtn").textContent = on ? "Hide dots" : "Show dots";
+  $("dotsBtn").textContent = on ? t("Hide dots") : t("Show dots");
 }
 document.getElementById("dots").addEventListener("click", () => showDots(false));
 
@@ -242,7 +244,7 @@ async function startCamera() {
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
   } catch (_) {
     $("calMsg").style.color = "";
-    $("calMsg").textContent = "The camera didn't start. Allow it for this page, or use the camera app with a second phone and “Choose photo”.";
+    $("calMsg").textContent = t("The camera didn't start. Allow it for this page, or use the camera app with a second phone and “Choose photo”.");
     return;
   }
   showDots(true);
@@ -255,7 +257,7 @@ async function startCamera() {
     if (!cam) return;
     if (Date.now() - t0 > 60000) {
       showDots(false);
-      $("calMsg").textContent = "Couldn't see all 6 dots. Turn the room light on, step back so the whole mat is in view, and try again.";
+      $("calMsg").textContent = t("Couldn't see all 6 dots. Turn the room light on, step back so the whole mat is in view, and try again.");
       return;
     }
     const c = v.videoWidth ? frame(v, 1000) : null;
@@ -271,7 +273,7 @@ async function startCamera() {
   camTimer = setTimeout(look, 800);                     // the camera settles its exposure first
 }
 function camMsg(n) {
-  camEl("camMsg").textContent = `Point the phone at the table so every dot is in view, and hold still · ${n} of 6 dots seen · tap to stop`;
+  camEl("camMsg").textContent = t("Point the phone at the table so every dot is in view, and hold still · {n} of 6 dots seen · tap to stop", { n });
 }
 // one video frame on a canvas, at most `max` px on its long side
 function frame(v, max) {
@@ -302,7 +304,7 @@ async function openPhoto(file) {
     c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
     c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
   } catch (_) {
-    $("calMsg").textContent = "Couldn't open that photo. Try a JPEG or PNG.";
+    $("calMsg").textContent = t("Couldn't open that photo. Try a JPEG or PNG.");
     return;
   } finally { URL.revokeObjectURL(url); }
   usePhoto(c);
@@ -315,9 +317,9 @@ function usePhoto(c) {
   const r = PP.autocal.match(dots.pts, blobs);
   PH.found = r.H ? Object.assign(r, { screen: dots.screen }) : null;
   $("panel").classList.remove("hidden"); $("panel").classList.add("photo-mode"); $("photoView").hidden = false; placePanel();
-  if (PH.found) photoMsg("Found the 6 dots. Now tap the 4 corners of the grid area, in any order. Drag a point to fine-tune it.");
-  else if (r.error === "few") photoMsg(`Found ${r.found} bright spot${r.found === 1 ? "" : "s"}, need the 6 dots. Retake it with every dot on the table and the room light on.`, true);
-  else photoMsg("Something else bright is in the photo (a lamp, a window, glare), so the dots can't be told apart. Retake it without that.", true);
+  if (PH.found) photoMsg(t("Found the 6 dots. Now tap the 4 corners of the grid area, in any order. Drag a point to fine-tune it."));
+  else if (r.error === "few") photoMsg(tn(r.found, "Found {n} bright spot, need the 6 dots. Retake it with every dot on the table and the room light on.", "Found {n} bright spots, need the 6 dots. Retake it with every dot on the table and the room light on."), true);
+  else photoMsg(t("Something else bright is in the photo (a lamp, a window, glare), so the dots can't be told apart. Retake it without that."), true);
   updatePhotoButtons();
   requestAnimationFrame(() => drawPhoto());
 }
@@ -400,19 +402,21 @@ function usePhotoCorners() {
   if (!PH.found || PH.taps.length !== 4 || !S.edit) return;
   const corners = PP.autocal.cornersFromPhoto(PH.found.H, PH.taps);
   if (!corners || !geo.isGoodQuad(corners)) {
-    photoMsg("Those taps don't make a usable shape on the screen. Check each point sits on a grid corner.", true);
+    photoMsg(t("Those taps don't make a usable shape on the screen. Check each point sits on a grid corner."), true);
     return;
   }
   const screen = PH.found.screen;
   closePhoto();
   if (!setCorners(corners)) return;
   const now = screenNow(), W = innerWidth, H = innerHeight;
-  let msg = "Corners set from the photo. Check them on the mat, nudge if needed, then Save.";
-  if (corners.some(([x, y]) => x < 0 || y < 0 || x > W || y > H)) msg += " Some corners are off the screen: the projection doesn't reach the whole mat.";
-  if (Math.abs(screen.w - now.w) > 2 || Math.abs(screen.h - now.h) > 2)
-    msg = `The dots were shown at ${screen.w}×${screen.h}; this window is ${now.w}×${now.h}. Show the dots and take the photo again at this size.`;
+  let msg = t("Corners set from the photo. Check them on the mat, nudge if needed, then Save."), ok = true;
+  if (corners.some(([x, y]) => x < 0 || y < 0 || x > W || y > H)) msg += t(" Some corners are off the screen: the projection doesn't reach the whole mat.");
+  if (Math.abs(screen.w - now.w) > 2 || Math.abs(screen.h - now.h) > 2) {
+    msg = t("The dots were shown at {was}; this window is {now}. Show the dots and take the photo again at this size.", { was: `${screen.w}×${screen.h}`, now: `${now.w}×${now.h}` });
+    ok = false;
+  }
   $("calMsg").textContent = msg;
-  $("calMsg").style.color = msg.startsWith("Corners set") ? "var(--ok)" : "";
+  $("calMsg").style.color = ok ? "var(--ok)" : "";
 }
 
 // Has the screen changed since calibrating? (PP #309, #280, #429, #203)
@@ -420,8 +424,8 @@ function mismatch() {
   if (!S.cal || S.edit || !S.cal.screen) return null;
   const was = S.cal.screen, now = screenNow();
   if (Math.abs(was.w - now.w) <= 2 && Math.abs(was.h - now.h) <= 2) return null;
-  const fmt = (s) => `${s.w}×${s.h}${s.fullscreen ? " full screen" : " window"}`;
-  return { was, now, text: `Calibrated at ${fmt(was)}, now ${fmt(now)}.` , fsFix: was.fullscreen && !now.fullscreen };
+  const fmt = (s) => `${s.w}×${s.h}${s.fullscreen ? t(" full screen") : t(" window")}`;
+  return { was, now, text: t("Calibrated at {was}, now {now}.", { was: fmt(was), now: fmt(now) }), fsFix: was.fullscreen && !now.fullscreen };
 }
 function placeWarning() {
   const m = mismatch();
@@ -429,7 +433,7 @@ function placeWarning() {
   const box = $("warn");
   $("warnDot").hidden = !m;
   $("panelWarn").hidden = !m;
-  if (m) $("panelWarnText").textContent = m.text + " Sizes on the table are not reliable.";
+  if (m) $("panelWarnText").textContent = m.text + t(" Sizes on the table are not reliable.");
   if (!m || S.warnDismissed) { box.hidden = true; drawCheck(); return; }
   $("warnText").textContent = m.text;
   $("warnFs").hidden = !m.fsFix;
@@ -462,8 +466,8 @@ function drawGrid() {
     g.appendChild(svgEl("line", { x1: 0, y1: 0, x2: w, y2: h, class: "diag" }));
     g.appendChild(svgEl("line", { x1: w, y1: 0, x2: 0, y2: h, class: "diag" }));
     const d = Math.hypot(w, h);
-    $("diagExpect").textContent = S.edit.unit === "in" ? (d / 25.4).toFixed(2) + " in" : (d / 10).toFixed(1) + " cm";
-    $("diagUnit1").textContent = $("diagUnit2").textContent = S.edit.unit;
+    $("diagExpect").textContent = S.edit.unit === "in" ? (d / 25.4).toFixed(2) + t(" in") : (d / 10).toFixed(1) + t(" cm");
+    $("diagUnit1").textContent = $("diagUnit2").textContent = t(S.edit.unit);
   }
 }
 // Measured diagonals on the table -> which corners to move, and roughly how far
@@ -475,9 +479,10 @@ function diagAdvice() {
   const tol = Math.max(1, D * 0.001);    // 1 mm, or 0.1 % on big tables
   const px = screenPxPerMM();
   const say = (err, a, b) => Math.abs(err) <= tol ? "" :
-    `${a} ↔ ${b} is ${Math.abs(err).toFixed(1)} mm too ${err > 0 ? "long" : "short"}: move both ${err > 0 ? "in" : "out"} along it about ${Math.max(1, Math.round(Math.abs(err) / 2 * px))} px each. `;
+    t(err > 0 ? "{a} ↔ {b} is {mm} mm too long: move both in along it about {px} px each. " : "{a} ↔ {b} is {mm} mm too short: move both out along it about {px} px each. ",
+      { a: t(a), b: t(b), mm: Math.abs(err).toFixed(1), px: Math.max(1, Math.round(Math.abs(err) / 2 * px)) });
   const msg = say(d1 - D, "Top-left", "bottom-right") + say(d2 - D, "top-right", "bottom-left");
-  out.textContent = msg || "Both diagonals match: the corners are square.";
+  out.textContent = msg || t("Both diagonals match: the corners are square.");
   out.style.color = msg ? "var(--accent)" : "var(--ok)";
 }
 function drawCheck() {
@@ -494,14 +499,14 @@ function drawCheck() {
     g.appendChild(svgEl("line", { x1: x, y1: y + i * 10, x2: x + t, y2: y + i * 10, "stroke-width": 0.6 }));
   }
   const label = svgEl("text", { x: x + 2, y: y + s + 7, "font-size": 6, "font-family": "sans-serif" });
-  label.textContent = body.classList.contains("mismatch") ? "10 cm? recalibrate" : "10 cm";
+  label.textContent = body.classList.contains("mismatch") ? t("10 cm? recalibrate") : t("10 cm");
   g.appendChild(label);
 }
 
 /* ================= corner handles ================= */
 const handles = ["top-left", "top-right", "bottom-right", "bottom-left"].map((name, i) => {
   const h = document.createElement("div");
-  h.className = "handle"; h.innerHTML = `<span>${name}</span>`;
+  h.className = "handle"; h.innerHTML = `<span>${t(name)}</span>`;
   h.addEventListener("pointerdown", (e) => {
     e.preventDefault(); e.stopPropagation();
     selectHandle(i); h.setPointerCapture(e.pointerId);
@@ -589,7 +594,7 @@ function syncScaleInput() {
 const lineKey = () => (S.stitch ? "stitch" : "p" + S.pageNum);
 const curLines = () => (S.lines[lineKey()] = S.lines[lineKey()] || []);
 const unitMM = () => MM[(S.cal || active()).unit];
-const fmtLen = (mm) => S.cal && S.cal.unit === "in" ? (mm / 25.4).toFixed(2) + "″" : (mm / 10).toFixed(1) + " cm";
+const fmtLen = (mm) => S.cal && S.cal.unit === "in" ? (mm / 25.4).toFixed(2) + "″" : (mm / 10).toFixed(1) + t(" cm");
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const tableLen = (l) => dist(l.a, l.b) * (S.pat.scale || 1);      // what a tape measure on the table reads
 
@@ -620,24 +625,24 @@ function buildLineList() {
   box.replaceChildren(...lines.map((l, i) => {
     const row = d.createElement("div"); row.className = "row line-row";
     const len = Object.assign(d.createElement("input"), { type: "number", min: "0", step: "0.1",
-      value: +(tableLen(l) / unitMM()).toFixed(2), title: "Type a length: the line keeps its direction" });
-    len.setAttribute("aria-label", `Line ${i + 1} length`);
+      value: +(tableLen(l) / unitMM()).toFixed(2), title: t("Type a length: the line keeps its direction") });
+    len.setAttribute("aria-label", t("Line {i} length", { i: i + 1 }));
     len.onchange = () => setLineLength(i, parseFloat(len.value) * unitMM());
-    const scale = Object.assign(d.createElement("button"), { className: "btn small", textContent: "Is really…",
-      title: "Type the true length of this line to correct the pattern's scale" });
+    const scale = Object.assign(d.createElement("button"), { className: "btn small", textContent: t("Is really…"),
+      title: t("Type the true length of this line to correct the pattern's scale") });
     scale.onclick = () => {
       const v = parseFloat(len.value);
       len.focus();
       row.querySelector(".fix")?.remove();
       const fix = d.createElement("div"); fix.className = "row fix";
       const inp = Object.assign(d.createElement("input"), { type: "number", min: "0", step: "0.1", value: v });
-      inp.setAttribute("aria-label", "True length");
-      const ok = Object.assign(d.createElement("button"), { className: "btn small primary", textContent: "Set scale" });
+      inp.setAttribute("aria-label", t("True length"));
+      const ok = Object.assign(d.createElement("button"), { className: "btn small primary", textContent: t("Set scale") });
       ok.onclick = () => scaleFromLine(i, parseFloat(inp.value) * unitMM());
-      fix.append(d.createTextNode("True length "), inp, d.createTextNode(" " + u + " "), ok);
+      fix.append(d.createTextNode(t("True length") + " "), inp, d.createTextNode(" " + t(u) + " "), ok);
       row.after(fix); inp.focus(); inp.select();
     };
-    const del = Object.assign(d.createElement("button"), { className: "btn small", textContent: "✕", title: "Delete line" });
+    const del = Object.assign(d.createElement("button"), { className: "btn small", textContent: "✕", title: t("Delete line") });
     del.onclick = () => { curLines().splice(i, 1); listSig = ""; drawMeasure(); saveState(); };
     row.append(d.createTextNode(`${i + 1}`), len, d.createTextNode(u), scale, del);
     return row;
@@ -659,7 +664,7 @@ function scaleFromLine(i, mm) {
   setScale((S.pat.scale || 1) * mm / cur);
 }
 function setMeasuring(on) {
-  if (on && piecesOn()) { status("Measure works on the whole sheet: tick “Show the whole sheet” in Pieces first"); on = false; }
+  if (on && piecesOn()) { status(t("Measure works on the whole sheet: tick “Show the whole sheet” in Pieces first")); on = false; }
   S.measuring = on;
   body.classList.toggle("measuring", on);
   const b = $("measureBtn"); if (b) b.classList.toggle("primary", on);
@@ -715,7 +720,7 @@ function drawErase(live) {
 }
 // what = "area" (draw around), "line" (tap a line), or false
 function setErasing(what) {
-  if (what === "area" && piecesOn()) { status("Hide an area works on the whole sheet: tick “Show the whole sheet” in Pieces first"); what = false; }
+  if (what === "area" && piecesOn()) { status(t("Hide an area works on the whole sheet: tick “Show the whole sheet” in Pieces first")); what = false; }
   if (what) setMeasuring(false);
   S.erasing = what || false;
   body.classList.toggle("erasing", !!what);
@@ -771,7 +776,7 @@ function lineAt(x, y, px = 14) {
 }
 function lineDelPointer(e) {
   const key = lineAt(e.clientX, e.clientY);
-  if (!key || S.gone.includes(key)) { status("No line there: tap right on a line"); return; }
+  if (!key || S.gone.includes(key)) { status(t("No line there: tap right on a line")); return; }
   S.gone.push(key); undoStack.push("line");
   renderPage(); syncEraseButtons(); saveState();
 }
@@ -974,13 +979,13 @@ function alignGrain(pc, how = "along") {
   pieceChanged(); buildPieceList();
 }
 function setPieceTool(what) {
-  if (what && !selPiece()) { status("Pick a piece on the table first"); what = null; }
+  if (what && !selPiece()) { status(t("Pick a piece on the table first")); what = null; }
   if (what) { setMeasuring(false); setErasing(false); }
   S.pieceTool = what || null;
   body.classList.toggle("piece-tool", !!what);
   $("pcGrain").classList.toggle("primary", what === "grain");
   $("pcFold").classList.toggle("primary", what === "fold");
-  if (what) status(what === "grain" ? "Tap the grainline printed on the piece, or drag along it" : "Tap the edge of the piece that goes on the fold");
+  if (what) status(t(what === "grain" ? "Tap the grainline printed on the piece, or drag along it" : "Tap the edge of the piece that goes on the fold"));
 }
 function pieceToolPointer(e) {
   const st = $("stage"), pc = selPiece(), what = S.pieceTool;
@@ -995,11 +1000,11 @@ function pieceToolPointer(e) {
     const tol = Math.max(2, Math.hypot(Q[0] - P[0], Q[1] - P[1]));   // ~14 screen px, at least 2 mm
     const ln = straightLine(pieceLocal(pc, s0), pieceLocal(pc, s1), tol);
     drawGuides();
-    if (!ln) { status("No straight line there: tap right on the line, or drag along it"); return; }
+    if (!ln) { status(t("No straight line there: tap right on the line, or drag along it")); return; }
     pc[what] = [round2(ln[0]), round2(ln[1])];
     setPieceTool(null);
     if (what === "grain") alignGrain(pc, pc.grainHow || "along");
-    else { buildPieces(); saveState(); status("Fold set: the other half is shown mirrored"); }
+    else { buildPieces(); saveState(); status(t("Fold set: the other half is shown mirrored")); }
   };
   st.addEventListener("pointermove", move); st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
 }
@@ -1012,11 +1017,11 @@ function buildPieceList() {
   $("pcStale").hidden = !stale;
   $("pcTools").hidden = !(e && e.list.length) || stale;
   $("pcSheet").checked = !!(e && e.sheet);
-  $("pcMark").textContent = e && e.list.length && !stale ? "Mark pieces again…" : "Mark pieces…";
+  $("pcMark").textContent = e && e.list.length && !stale ? t("Mark pieces again…") : t("Mark pieces…");
   const pk = selPiece();
   $("pcPicked").hidden = !pk;
   if (pk) {
-    $("pcPickedName").textContent = `Piece ${e.list.indexOf(pk) + 1}`;
+    $("pcPickedName").textContent = t("Piece {i}", { i: e.list.indexOf(pk) + 1 });
     for (const [id, how] of [["pcAlong", "along"], ["pcAcross", "across"], ["pcBias", "bias"]]) {
       $(id).disabled = !pk.grain; $(id).classList.toggle("on", !!pk.grain && (pk.grainHow || "along") === how);
     }
@@ -1025,11 +1030,11 @@ function buildPieceList() {
   if (!e || stale) { box.replaceChildren(); return; }
   box.replaceChildren(...e.list.map((pc, i) => {
     const row = d.createElement("div"); row.className = "row pc-row" + (pc.id === S.selPiece ? " sel" : "");
-    const show = Object.assign(d.createElement("input"), { type: "checkbox", checked: pc.show, title: "Show on the table" });
+    const show = Object.assign(d.createElement("input"), { type: "checkbox", checked: pc.show, title: t("Show on the table") });
     show.onchange = () => { pc.show = show.checked; if (!pc.show && S.selPiece === pc.id) S.selPiece = null; pieceChanged(); buildPieceList(); };
-    const name = Object.assign(d.createElement("button"), { className: "btn small pc-name", textContent: `Piece ${i + 1}` + (pc.cut ? " · cut" : "") });
+    const name = Object.assign(d.createElement("button"), { className: "btn small pc-name", textContent: t("Piece {i}", { i: i + 1 }) + (pc.cut ? t(" · cut") : "") });
     name.onclick = () => { if (!pc.show) { pc.show = true; pieceChanged(); } pickPiece(S.selPiece === pc.id ? null : pc); };
-    const cut = Object.assign(d.createElement("button"), { className: "btn small" + (pc.cut ? " primary" : ""), textContent: "✓ Cut", title: "Tick it off once it's cut" });
+    const cut = Object.assign(d.createElement("button"), { className: "btn small" + (pc.cut ? " primary" : ""), textContent: t("✓ Cut"), title: t("Tick it off once it's cut") });
     cut.onclick = () => { pc.cut = !pc.cut; pieceChanged(); buildPieceList(); };
     row.append(show, name, cut);
     return row;
@@ -1039,7 +1044,7 @@ function buildPieceList() {
 /* ================= PDF ================= */
 const workerReady = PP.workerReady || Promise.resolve();
 async function openPdf(file) {
-  status("Opening " + file.name + "…");
+  status(t("Opening {name}…", { name: file.name }));
   S.fileName = file.name;
   if (!arEl("arrange").hidden) arrangeClose(false);
   if (!arEl("marker").hidden) markClose(false);
@@ -1053,10 +1058,10 @@ async function openPdf(file) {
     S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
     const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
-    if (n > 1) sel.add(new Option(`All ${n} pages, joined`, "stitch"));
+    if (n > 1) sel.add(new Option(t("All {n} pages, joined", { n }), "stitch"));
     let best = 1, bestArea = 0;
     for (let i = 1; i <= n; i++) {
-      sel.add(new Option(`Page ${i} of ${n}`, i));
+      sel.add(new Option(t("Page {i} of {n}", { i, n }), i));
       const s = render.pageMM(await S.pdf.getPage(i));
       if (s.w * s.h > bestArea) { bestArea = s.w * s.h; best = i; }
     }
@@ -1090,7 +1095,7 @@ async function openPdf(file) {
     await renderPage();
     saveState(); histReset();
   } catch (err) {
-    status("Could not open this PDF: " + err.message);
+    status(t("Could not open this PDF: {err}", { err: err.message }));
   }
 }
 
@@ -1200,23 +1205,23 @@ $("redoBtn").onclick = () => histStep(false);
 async function refreshRecent() {
   const box = $("recent");
   if (!(await projects.available())) {
-    box.innerHTML = '<p class="hint">Saved patterns need the browser\'s storage, which is off here. Use plts.app/projector or run a local server to keep your patterns.</p>';
+    box.innerHTML = `<p class="hint">${t("Saved patterns need the browser's storage, which is off here. Use plts.app/projector or run a local server to keep your patterns.")}</p>`;
     return;
   }
   const list = await projects.list();
-  box.innerHTML = list.length ? '<legend>Your patterns</legend>' : "";
+  box.innerHTML = list.length ? `<legend>${t("Your patterns")}</legend>` : "";
   for (const p of list.slice(0, 10)) {
     const row = document.createElement("div");
     row.className = "recent-row" + (p.id === S.projectId ? " on" : "");
     const open = document.createElement("button");
     open.className = "btn recent-open"; open.textContent = p.name.replace(/\.pdf$/i, "");
-    open.title = "Opened " + new Date(p.openedAt).toLocaleString();
+    open.title = t("Opened {when}", { when: new Date(p.openedAt).toLocaleString() });
     open.onclick = async () => {
       const rec = await projects.get(p.id);
       if (rec) openPdf(new File([rec.pdf], rec.name));
     };
     const del = document.createElement("button");
-    del.className = "btn small"; del.textContent = "✕"; del.title = "Remove from this browser";
+    del.className = "btn small"; del.textContent = "✕"; del.title = t("Remove from this browser");
     del.onclick = async () => { await projects.remove(p.id); if (S.projectId === p.id) S.projectId = null; refreshRecent(); };
     row.append(open, del);
     box.append(row);
@@ -1241,7 +1246,7 @@ async function doRender() {
   // Render a bit denser than the projector shows: much denser and the GPU drops thin lines.
   const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25 * (S.pat.scale || 1);
   if (current) current.task.cancel();
-  status("Rendering…");
+  status(t("Rendering…"));
   const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null, hide: new Set(S.gone) };
   const st = S.stitch;
   const r = current = st
@@ -1257,7 +1262,7 @@ async function doRender() {
   S.pat.w = r.wMM; S.pat.h = r.hMM;
   if (first && S.restorePat) { Object.assign(S.pat, S.restorePat); S.restorePat = null; updatePattern(); }
   else if (first) resetPosition(); else updatePattern();
-  status(`Page size ${(r.wMM / 10).toFixed(1)} × ${(r.hMM / 10).toFixed(1)} cm`);
+  status(t("Page size {w} × {h} cm", { w: (r.wMM / 10).toFixed(1), h: (r.hMM / 10).toFixed(1) }));
 }
 // a message shows for a few seconds even when no flyout is open
 let peekT = 0;
@@ -1312,14 +1317,14 @@ async function pageLabels() {
 }
 function labelOrder(labels, asCols) {
   const got = labels.map((l, i) => l && { ...l, page: i + 1 }).filter(Boolean);
-  if (got.length < Math.max(2, Math.ceil(labels.length * 0.6))) return { why: got.length ? `Only ${got.length} of ${labels.length} pages have a label like A1` : "No labels like A1 found on the pages (they may be drawn as shapes, not text)" };
+  if (got.length < Math.max(2, Math.ceil(labels.length * 0.6))) return { why: got.length ? t("Only {got} of {n} pages have a label like A1", { got: got.length, n: labels.length }) : t("No labels like A1 found on the pages (they may be drawn as shapes, not text)") };
   const r0 = Math.min(...got.map((l) => l.row)), c0 = Math.min(...got.map((l) => l.col));
   const rows = Math.max(...got.map((l) => l.row)) - r0 + 1, cols = Math.max(...got.map((l) => l.col)) - c0 + 1;
-  if (rows * cols > 400) return { why: "The labels don't make a sensible grid" };
+  if (rows * cols > 400) return { why: t("The labels don't make a sensible grid") };
   const grid = Array(rows * cols).fill(0);
   for (const l of got) {
     const k = (l.row - r0) * cols + (l.col - c0);
-    if (grid[k]) return { why: `Two pages are labelled ${l.label}` };
+    if (grid[k]) return { why: t("Two pages are labelled {label}", { label: l.label }) };
     grid[k] = l.page;
   }
   // letters as columns: the same list, filled column by column
@@ -1367,7 +1372,7 @@ function applyView() {
   const v = S.view;
   body.classList.toggle("invert", v.mode === "dark");
   $("colorRow").hidden = v.mode !== "one";
-  $("weightVal").textContent = v.weight ? `+${v.weight} px` : "original";
+  $("weightVal").textContent = v.weight ? `+${v.weight} px` : t("original");
   $("colorRow").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.c === v.color));
   store.set("view", v);
   if (active()) { drawGrid(); drawCheck(); drawMini(); }
@@ -1560,7 +1565,7 @@ function bindMini() {
 function openControlWindow() {
   if (ctl && !ctl.closed) { ctl.focus(); return; }
   const w = window.open("", "pleats-controls", "popup,width=360,height=860");
-  if (!w) { status("The browser blocked the new window. Allow pop-ups for this page and try again."); return; }
+  if (!w) { status(t("The browser blocked the new window. Allow pop-ups for this page and try again.")); return; }
   ctl = w;
   const d = w.document;
   d.open();
@@ -1956,8 +1961,8 @@ function arDraw() {
     if (AR.v.fit) AR.v.fitTo(lay.wMM, lay.hMM);
     arOverlay(lay, pages);
     arEl("arCols").textContent = lay.cols; arEl("arRows").textContent = lay.rows;
-    arEl("arInfo").textContent = `${pages.filter(Boolean).length} pages · ${(lay.wMM / 10).toFixed(1)} × ${(lay.hMM / 10).toFixed(1)} cm`
-      + (d.joinLines ? ` · ${AR.joined} lines joined` : "") + (AR.note ? " · " + AR.note : "");
+    arEl("arInfo").textContent = t("{n} pages · {w} × {h} cm", { n: pages.filter(Boolean).length, w: (lay.wMM / 10).toFixed(1), h: (lay.hMM / 10).toFixed(1) })
+      + (d.joinLines ? t(" · {n} lines joined", { n: AR.joined }) : "") + (AR.note ? " · " + AR.note : "");
   });
 }
 // page numbers, tile edges and column / row numbers, sized in screen px whatever the zoom
@@ -1989,11 +1994,11 @@ function arSync() {
   if (document.activeElement !== arEl("arPages")) arEl("arPages").value = d.pages;
   arEl("arBlank").textContent = d.blank;
   arEl("arTurn").textContent = `⟳ ${d.turn}°`;
-  arEl("arOrder").textContent = d.order === "cols" ? "Column by column ↓" : "Row by row →";
+  arEl("arOrder").textContent = d.order === "cols" ? t("Column by column ↓") : t("Row by row →");
   arEl("arRevCols").classList.toggle("on", !!d.revCols); arEl("arRevRows").classList.toggle("on", !!d.revRows);
-  arEl("arTrim").textContent = same ? `${d.trim.t} mm` : "mixed";
-  arEl("arGapX").value = d.gapX; arEl("arGapXv").textContent = `${d.gapX} mm`;
-  arEl("arGapY").value = d.gapY; arEl("arGapYv").textContent = `${d.gapY} mm`;
+  arEl("arTrim").textContent = same ? `${d.trim.t} ${t("mm")}` : t("mixed");
+  arEl("arGapX").value = d.gapX; arEl("arGapXv").textContent = `${d.gapX} ${t("mm")}`;
+  arEl("arGapY").value = d.gapY; arEl("arGapYv").textContent = `${d.gapY} ${t("mm")}`;
   arEl("arJoin").classList.toggle("on", !!d.joinLines);
 }
 function arChange(fn, relayout = true) {
@@ -2042,7 +2047,8 @@ function bindArrange() {
       AR.labels = asCols ? "cols" : "rows";
       arChange((d) => Object.assign(d, { pages: o.pages, cols: o.cols, order: o.order, blank: 0, revCols: false, revRows: false }));
       arLoad();
-      AR.note = `placed by labels, letters are ${asCols ? "columns" : "rows"} (press again to swap)` + (o.left ? ` · ${o.left} pages without a label left out` : "");
+      AR.note = t(asCols ? "placed by labels, letters are columns (press again to swap)" : "placed by labels, letters are rows (press again to swap)")
+        + (o.left ? t(" · {n} pages without a label left out", { n: o.left }) : "");
     } finally { b.disabled = false; }
   };
   arEl("arRevCols").onclick = () => arChange((d) => { d.revCols = !d.revCols; }, false);
@@ -2067,7 +2073,7 @@ async function markOpen() {
   arEl("marker").hidden = false;
   arEl("mkName").textContent = S.fileName || "";
   markTool("tap"); markSync();
-  arEl("mkInfo").textContent = "Reading the sheet…";
+  arEl("mkInfo").textContent = t("Reading the sheet…");
   // the sheet on white with every line as drawn (no extra weight), the hidden sizes off
   const area = S.pat.w * S.pat.h, q = Math.min(4, Math.sqrt(6e6 / area));
   const opts = { pxPerMM: q, occ: S.occ, minLineDevicePx: 0, color: null, hide: new Set(S.gone) };
@@ -2114,9 +2120,9 @@ function markOverlay() {
   o.replaceChildren(...kids);
 }
 function markSync() {
-  arEl("mkGap").textContent = `${MK.gap} mm`;
+  arEl("mkGap").textContent = `${MK.gap} ${t("mm")}`;
   const n = MK.list.length;
-  arEl("mkInfo").textContent = !MK.an ? arEl("mkInfo").textContent : n ? `${n} piece${n > 1 ? "s" : ""}` : "No pieces yet";
+  arEl("mkInfo").textContent = !MK.an ? arEl("mkInfo").textContent : n ? tn(n, "{n} piece", "{n} pieces") : t("No pieces yet");
 }
 function markTool(t) {
   MK.v.drawing = t === "draw";
@@ -2127,7 +2133,7 @@ function markTap(P) {
   const hit = MK.list.findIndex((pc) => PP.pieces.hits(P, pc.poly));
   if (hit >= 0) { MK.list.splice(hit, 1); markDraw(); return; }       // tap a marked piece: let it go
   const poly = MK.an.at(P[0], P[1]);
-  if (!poly) { arEl("mkInfo").textContent = "No closed outline there: draw round it, or raise Close gaps"; return; }
+  if (!poly) { arEl("mkInfo").textContent = t("No closed outline there: draw round it, or raise Close gaps"); return; }
   MK.list.push(newPiece(poly, MK.list));
   markDraw();
 }
@@ -2184,6 +2190,8 @@ $("pcUnfold").onclick = () => { const pc = selPiece(); if (pc) { pc.fold = null;
 $("pcForget").onclick = () => { delete S.pieces[lineKey()]; S.selPiece = null; buildPieces(); saveState(); };
 
 /* ================= start ================= */
+$("lang").value = PP.i18n.lang;
+$("lang").onchange = (e) => PP.i18n.setLang(e.target.value);     // reloads: the markup is translated once
 S.view = Object.assign(S.view, store.get("view", {}));
 $("mode").value = S.view.mode; $("weight").value = S.view.weight;
 $("showGrid").checked = S.view.grid; $("showCheck").checked = S.view.check;

@@ -19,7 +19,7 @@ jobs:
         run: |
           google-chrome --version
           fail=0
-          for t in calibration measure control_window autocal pieces lines undo grain joins; do
+          for t in calibration measure control_window autocal pieces lines undo grain joins i18n; do
             echo "::group::tests/$t.py"
             python3 tests/$t.py || { fail=1; echo "::error::tests/$t.py failed"; }
             echo "::endgroup::"
