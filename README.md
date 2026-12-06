@@ -3,7 +3,7 @@
 A free sewing pattern projector app. Project PDF sewing patterns onto your cutting table at true 1:1 scale, then cut straight from the light. No printing, no taping pages together.
 
 - **Runs offline.** One HTML file plus a bundled copy of [pdf.js](https://mozilla.github.io/pdf.js/). No account, no internet, no install.
-- **Private.** Your pattern is read in the browser and never uploaded anywhere.
+- **Private.** Your pattern is read in the browser and never uploaded anywhere. The hosted version counts which buttons get used (names and counts only, no files, no cookies, no ids); turn it off under About. It also stays off when your browser sends Do Not Track or Global Privacy Control, and when you run your own copy.
 - **Free and open source** (MIT).
 
 Hosted version: <https://plts.app/projector>
