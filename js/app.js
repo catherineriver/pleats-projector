@@ -909,6 +909,7 @@ async function openPdf(file) {
     const buf = await file.arrayBuffer();
     const id = projects.idFor(file), saved = await projects.get(id);
     S.projectId = null;                       // no saving until the new state is applied
+    HIST.cur = null; clearTimeout(HIST.t);    // and no history until the pattern is on the table
     S.pat.scale = 1; S.lines = {}; S.erase = {}; S.gone = []; S.pieces = {}; S.selPiece = null; undoStack.length = 0; setMeasuring(false); setErasing(false); listSig = "";
     S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
@@ -948,7 +949,7 @@ async function openPdf(file) {
     refreshRecent();
     if (homePrint && !st) arrangeOpen();     // a fresh pile of pages: show how they join first
     await renderPage();
-    saveState();
+    saveState(); histReset();
   } catch (err) {
     status("Could not open this PDF: " + err.message);
   }
@@ -987,6 +988,7 @@ function setAllLayers(on) {
 /* ================= saved patterns ================= */
 let saveTimer;
 function saveState() {        // debounced: dragging calls this many times a second
+  histNote();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     if (!S.projectId) return;
@@ -997,6 +999,65 @@ function saveState() {        // debounced: dragging calls this many times a sec
     projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines, erase: S.erase, gone: S.gone, pieces: S.pieces });
   }, 400);
 }
+
+/* ================= undo and redo ================= */
+// Every change to the pattern's setup goes through saveState, so history is kept there: a
+// snapshot of the same state that is saved, taken once things settle (a drag is one step).
+// Not in it: calibration and display settings, which belong to the table, not the pattern.
+const HIST = { past: [], future: [], cur: null, t: 0 };
+const layerMap = () => {
+  const groups = S.occ ? S.occ.getGroups() || {} : {}, out = {};
+  for (const g of S.layerGroups) out[g.name] = g.ids.some((id) => groups[id].visible);
+  return out;
+};
+function histSnap() {
+  const { x, y, rot, flip, scale } = S.pat;
+  return JSON.stringify({ pageNum: S.pageNum, stitch: S.stitch, layers: layerMap(), pat: { x, y, rot, flip, scale },
+    lines: S.lines, erase: S.erase, gone: S.gone, pieces: S.pieces });
+}
+function histNote() { if (HIST.cur === null) return; clearTimeout(HIST.t); HIST.t = setTimeout(histCommit, 350); }
+function histCommit() {
+  clearTimeout(HIST.t);
+  if (HIST.cur === null || !S.pdf || S.pat.w === 0) return;     // mid-render after a page change: not settled
+  const s = histSnap();
+  if (s === HIST.cur) return;
+  HIST.past.push(HIST.cur); if (HIST.past.length > 200) HIST.past.shift();
+  HIST.cur = s; HIST.future = [];
+  syncUndo();
+}
+function histReset() { clearTimeout(HIST.t); HIST.past = []; HIST.future = []; HIST.cur = S.pdf ? histSnap() : null; syncUndo(); }
+function syncUndo() {
+  if ($("undoBtn")) $("undoBtn").disabled = !HIST.past.length;
+  if ($("redoBtn")) $("redoBtn").disabled = !HIST.future.length;
+}
+function histStep(back) {
+  histCommit();                 // a change made a moment ago is a step of its own
+  const from = back ? HIST.past : HIST.future, to = back ? HIST.future : HIST.past;
+  if (!from.length) return;
+  to.push(HIST.cur); HIST.cur = from.pop();
+  applySnap(JSON.parse(HIST.cur));
+  syncUndo();
+}
+function applySnap(o) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const newSheet = o.pageNum !== S.pageNum || !o.stitch !== !S.stitch;
+  const redraw = newSheet || !same(o.stitch, S.stitch) || !same(o.gone, S.gone) || !same(o.layers, layerMap());
+  S.pageNum = o.pageNum; S.stitch = o.stitch; S.lines = o.lines; S.erase = o.erase; S.gone = o.gone; S.pieces = o.pieces;
+  if (S.occ) for (const g of S.layerGroups) if (g.name in o.layers) g.ids.forEach((id) => S.occ.setVisibility(id, !!o.layers[g.name]));
+  const groups = S.occ ? S.occ.getGroups() || {} : {};
+  $("layers").querySelectorAll("input").forEach((cb, i) => { const g = S.layerGroups[i]; if (g) cb.checked = g.ids.some((id) => groups[id].visible); });
+  undoStack.length = 0; listSig = "";
+  if (S.selPiece && !selPiece()) S.selPiece = null;
+  $("page").value = S.stitch ? "stitch" : S.pageNum;
+  syncStitchInputs();
+  if (newSheet) { S.pat.w = 0; S.restorePat = o.pat; renderPage(); return; }
+  Object.assign(S.pat, o.pat);
+  if (redraw) renderPage(); else buildPieces();
+  updatePattern(); syncEraseButtons();
+}
+$("undoBtn").onclick = () => histStep(true);
+$("redoBtn").onclick = () => histStep(false);
+
 async function refreshRecent() {
   const box = $("recent");
   if (!(await projects.available())) {
@@ -1527,6 +1588,10 @@ function onKey(e) {
   const k = e.key;
   if (!arEl("arrange").hidden) { if (k === "Escape") arrangeClose(false); return; }
   if (!arEl("marker").hidden) { if (k === "Escape") markClose(false); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !S.edit && S.pdf) {
+    const z = k === "z" || k === "Z";
+    if (z || ((k === "y" || k === "Y") && e.ctrlKey)) { e.preventDefault(); histStep(z && !e.shiftKey); return; }
+  }
   // any key brings the panel back after the photo, and isn't also a click on a focused button
   if (dotsOn()) { if (!cam || k === "Escape") { e.preventDefault(); showDots(false); } return; }
   if (photoOpen()) { if (k === "Escape") closePhoto(); return; }
@@ -1907,5 +1972,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { HIST, histStep, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();
