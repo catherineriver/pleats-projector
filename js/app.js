@@ -2192,6 +2192,8 @@ $("pcForget").onclick = () => { delete S.pieces[lineKey()]; S.selPiece = null; b
 /* ================= start ================= */
 $("lang").value = PP.i18n.lang;
 $("lang").onchange = (e) => PP.i18n.setLang(e.target.value);     // reloads: the markup is translated once
+$("statsOn").checked = PP.store.get("stats", true) !== false;
+$("statsOn").onchange = (e) => { if (!e.target.checked) PP.stats.counts.clear(); PP.store.set("stats", e.target.checked); };
 S.view = Object.assign(S.view, store.get("view", {}));
 $("mode").value = S.view.mode; $("weight").value = S.view.weight;
 $("showGrid").checked = S.view.grid; $("showCheck").checked = S.view.check;

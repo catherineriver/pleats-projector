@@ -19,7 +19,7 @@ jobs:
         run: |
           google-chrome --version
           fail=0
-          for t in calibration measure control_window autocal pieces lines undo grain joins i18n; do
+          for t in calibration measure control_window autocal pieces lines undo grain joins i18n stats; do
             echo "::group::tests/$t.py"
             python3 tests/$t.py || { fail=1; echo "::error::tests/$t.py failed"; }
             echo "::endgroup::"
@@ -64,13 +64,23 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: >
-          npx --yes wrangler@4 deploy deploy/router.js
-          --name=pleats-projector-router --compatibility-date=2026-11-01
-          --route='plts.app/projector*'
+        # The config is written here, not kept in the repo. STATS is the Analytics Engine dataset
+        # that js/stats.js counts button use into (POST /projector/e).
+        run: |
+          cat > "$RUNNER_TEMP/router.json" <<EOF
+          {
+            "name": "pleats-projector-router",
+            "main": "$GITHUB_WORKSPACE/deploy/router.js",
+            "compatibility_date": "2026-11-01",
+            "routes": ["plts.app/projector*"],
+            "analytics_engine_datasets": [{ "binding": "STATS", "dataset": "pleats_projector_clicks" }]
+          }
+          EOF
+          npx --yes wrangler@4 deploy -c "$RUNNER_TEMP/router.json"
       - name: Check plts.app/projector, and that the rest of plts.app is still there
         run: |
           sleep 10
           curl -fsS https://plts.app/projector/ | grep -q 'js/autocal.js'
           curl -fsS -o /dev/null https://plts.app/projector/js/autocal.js
           curl -fsS https://plts.app/ | grep -qi '<title>Pleats'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{"ev":{"ci-check":1}}' https://plts.app/projector/e)" = 204

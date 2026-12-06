@@ -351,6 +351,7 @@ PP.i18n = (() => {
     "Free and open source. Saved you an evening of taping?": "Бесплатно и с открытым кодом. Сэкономила вам вечер со скотчем?",
     "☕ Support on Ko-fi": "☕ Поддержать на Ko-fi",
     "Language": "Язык",
+    "Count which buttons I use (anonymous, no files or patterns)": "Считать, какими кнопками я пользуюсь (анонимно, без файлов и выкроек)",
     "Pleats Projector: free sewing pattern projector app, PDF patterns at 1:1": "Pleats Projector: бесплатный проектор выкроек, PDF в масштабе 1:1",
   };
 
