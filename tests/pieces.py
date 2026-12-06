@@ -58,6 +58,20 @@ checks = [
         "f('pointerdown', 1, Math.PI); f('pointerdown', 2, 0); for (let i = 1; i <= 10; i++) { const k = i * Math.PI / 60; f('pointermove', 2, k); f('pointermove', 1, Math.PI + k); }"
         "f('pointerup', 2, Math.PI / 6); f('pointerup', 1, Math.PI * 7 / 6); return [Math.abs(b.rot) > 20 && Math.abs(b.rot) < 40, list()[0].rot, S.selPiece === b.id];"),
         [True, 5, True]),
+    ("the picked piece has a dashed frame and a turn handle", step(
+        "return [document.querySelectorAll('#pieceGuide polygon.frame').length, document.querySelectorAll('#pieceGuide circle.knob').length];"), [1, 1]),
+    # drag the handle round the frame centre by deg, in sheet mm; returns [turned by, centre moved mm]
+    ("the handle turns the piece: a quarter turn round, the centre stays", step(
+        "const b = list()[2], f = A.pieceFrame(b), r0 = b.rot;"
+        "window.turnKnob = (deg, shiftKey) => { const f = A.pieceFrame(b), C = f.C, K = f.knob, at = (t) => { const a = t * Math.PI / 180, x = K[0] - C[0], y = K[1] - C[1];"
+        "  return A.sheetToScreen([C[0] + x * Math.cos(a) - y * Math.sin(a), C[1] + x * Math.sin(a) + y * Math.cos(a)]); };"
+        "  const e = (t, p) => $('stage').dispatchEvent(new PointerEvent(t, { clientX: p[0], clientY: p[1], pointerId: 5, shiftKey, bubbles: true }));"
+        "  e('pointerdown', at(0)); for (let i = 1; i <= 12; i++) e('pointermove', at(deg * i / 12)); e('pointerup', at(deg)); };"
+        "turnKnob(90); const g = A.pieceFrame(b);"
+        "return [Math.round(((b.rot - r0) % 360 + 360) % 360), Math.hypot(g.C[0] - f.C[0], g.C[1] - f.C[1]) < 0.5, S.selPiece === b.id, list()[0].rot];"),
+        [90, True, True, 5]),
+    ("Shift on the handle turns in 15° steps; near square snaps straight", step(
+        "const b = list()[2]; b.rot = 0; turnKnob(37, true); const s = b.rot; turnKnob(-28.5); return [s, b.rot];"), [30, 0]),
     ("drag the empty table: everything moves, nothing is picked", step(
         "const x0 = S.pat.x, d0 = list()[0].dx; ev('pointerdown', 1, H([300, 330])); const m = A.patToMat([300, 330]);"
         "ev('pointermove', 1, PP.geo.apply(S.H, m[0] + 20, m[1])); ev('pointerup', 1, PP.geo.apply(S.H, m[0] + 20, m[1]));"
