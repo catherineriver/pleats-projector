@@ -923,8 +923,55 @@ function drawGuides(live) {
       line([a[0] - ux, a[1] - uy], [a[0] + ux, a[1] + uy], "grain");
     }
   }
+  const pc = !S.pieceTool && selPiece();
+  if (pc && pc.show) {      // the picked piece: a frame, and a handle on a stem to turn it by
+    const f = pieceFrame(pc);
+    out.push(svgEl("polygon", { points: f.corners.map((p) => p.join(",")).join(" "), class: "frame" }));
+    line(f.top, f.knob, "stem");
+    out.push(svgEl("circle", { cx: f.knob[0], cy: f.knob[1], r: f.r, class: "knob" }));
+  }
   if (live) line(live[0], live[1], "live");
   pieceGuide.replaceChildren(...out);
+}
+const sheetToScreen = (p) => matToScreen(...patToMat(p));
+// The frame round a piece (and its mirrored half), turned with it, in sheet mm. The handle sits
+// above the frame's top edge, a fixed distance on screen so it stays finger-sized at any zoom.
+function pieceFrame(pc) {
+  const pts = pc.fold ? pc.poly.concat(pc.poly.map((q) => mirrorPt(pc, q))) : pc.poly;
+  const M = 2 * PP.pieces.MARGIN, [x0, y0, x1, y1] = PP.pieces.box(pts), mid = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const C = pieceToSheet(pc, mid), s = sheetToScreen(C), s1 = screenToSheet(s[0] + 1, s[1]);
+  const k = Math.hypot(s1[0] - C[0], s1[1] - C[1]) || 1;      // mm per screen px near the piece
+  const at = (q) => pieceToSheet(pc, q);
+  return { mid, C, corners: [[x0 - M, y0 - M], [x1 + M, y0 - M], [x1 + M, y1 + M], [x0 - M, y1 + M]].map(at),
+           top: at([mid[0], y0 - M]), knob: at([mid[0], y0 - M - 30 * k]), r: 9 * k };
+}
+// is a screen point on the picked piece's turn handle?
+function onKnob(x, y) {
+  const pc = !S.pieceTool && selPiece();
+  if (!pc || !pc.show) return false;
+  const k = sheetToScreen(pieceFrame(pc).knob);
+  return Math.hypot(k[0] - x, k[1] - y) <= 22;
+}
+// Drag the handle round the frame's centre to turn the piece; the centre stays put.
+// Near square it snaps straight; Shift turns in 15° steps.
+function knobPointer(e) {
+  const st = $("stage"), pc = selPiece(), f = pieceFrame(pc), r0 = pc.rot;
+  const ang = (ev) => { const p = screenToSheet(ev.clientX, ev.clientY); return Math.atan2(p[1] - f.C[1], p[0] - f.C[0]) * 180 / Math.PI; };
+  const a0 = ang(e);
+  try { st.setPointerCapture(e.pointerId); } catch (_) {}
+  st.classList.add("turning");
+  const move = (ev) => {
+    const r = r0 + normDeg(ang(ev) - a0);
+    pc.rot = +normDeg(ev.shiftKey ? Math.round(r / 15) * 15 : snapRight(r)).toFixed(1);
+    const m = pieceToSheet(pc, f.mid);
+    pc.dx += f.C[0] - m[0]; pc.dy += f.C[1] - m[1];
+    pieceChanged();
+  };
+  const up = () => {
+    st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.removeEventListener("pointercancel", up);
+    st.classList.remove("turning");
+  };
+  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
 }
 function pieceChanged() { placePieces(); saveState(); }
 // the Move controls work on the picked piece, or the whole pattern when none is picked
@@ -1428,6 +1475,7 @@ $("stage").addEventListener("pointerdown", (e) => {
   if (S.erasing) { erasePointer(e); return; }
   if (S.measuring) { measurePointer(e); return; }
   if (S.pieceTool) { pieceToolPointer(e); return; }
+  if (!fingers.size && onKnob(e.clientX, e.clientY)) { knobPointer(e); return; }
   const st = $("stage");
   try { st.setPointerCapture(e.pointerId); } catch (_) {}
   st.classList.add("dragging");
@@ -1440,6 +1488,7 @@ $("stage").addEventListener("pointerdown", (e) => {
   gestStart();
 });
 $("stage").addEventListener("pointermove", (e) => {
+  if (!fingers.size && e.pointerType === "mouse") $("stage").classList.toggle("on-knob", onKnob(e.clientX, e.clientY));
   if (!fingers.has(e.pointerId)) return;
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   const pc = gest.pc, pts = [...fingers.values()].map(([x, y]) => (pc ? screenToSheet(x, y) : screenToMat(x, y)));
@@ -2206,5 +2255,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { pageLabels, labelOrder, pageList, pickPiece, HIST, histStep, alignGrain, mirrorPt, pieceLocal, straightLine, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { pieceFrame, onKnob, sheetToScreen, pageLabels, labelOrder, pageList, pickPiece, HIST, histStep, alignGrain, mirrorPt, pieceLocal, straightLine, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();
