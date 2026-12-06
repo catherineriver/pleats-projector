@@ -798,7 +798,11 @@ function erasePointer(e) {
 // (sig): if the pages are joined differently later they no longer fit and are set aside.
 const pieceLayer = Object.assign(document.createElement("div"), { id: "pieceLayer" });
 const pieceEls = new Map();
-const layoutSig = () => (S.stitch ? JSON.stringify([stitchPages(S.stitch), stitchLayout(S.stitch)]) : lineKey());
+const layoutSig = () => {
+  if (!S.stitch) return lineKey();
+  const { joinLines, ...lay } = stitchLayout(S.stitch);     // joined lines don't move anything
+  return JSON.stringify([stitchPages(S.stitch), lay]);
+};
 const curPieces = () => S.pieces[lineKey()] || null;
 const piecesOn = () => { const e = curPieces(); return !!(e && e.list.length && !e.sheet && e.sig === layoutSig()); };
 const selPiece = () => (piecesOn() && curPieces().list.find((p) => p.id === S.selPiece)) || null;
@@ -1284,8 +1288,54 @@ const gapsOf = (st) => [st.gapX ?? -(st.overlap || 0), st.gapY ?? -(st.overlap |
 const stitchLayout = (st) => {
   const [gapX, gapY] = gapsOf(st);
   return { cols: Math.max(1, st.cols | 0), byCol: st.order === "cols", revCols: !!st.revCols, revRows: !!st.revRows,
-    trim: st.trim, gapX, gapY, turn: st.turn || 0 };
+    trim: st.trim, gapX, gapY, turn: st.turn || 0, joinLines: !!st.joinLines };
 };
+// Home-print pages often say where they go: "A1", "B03", "2C". The biggest such text on a page is
+// its label (smaller ones nearby name the neighbours). Letters are rows, numbers columns, unless
+// asCols. Returns the pages in that order with 0 for gaps, or null with why.
+const LABEL_RE = [/^([A-Z])\s*[-.]?\s*(\d{1,2})$/, /^(\d{1,2})\s*[-.]?\s*([A-Z])$/];
+async function pageLabels() {
+  const out = [];
+  for (let i = 1; i <= S.pdf.numPages; i++) {
+    const tc = await (await S.pdf.getPage(i)).getTextContent();
+    let best = null;
+    for (const it of tc.items) {
+      const t = (it.str || "").trim().toUpperCase();
+      let m = t.match(LABEL_RE[0]), L, N;
+      if (m) { L = m[1]; N = +m[2]; } else if ((m = t.match(LABEL_RE[1]))) { L = m[2]; N = +m[1]; } else continue;
+      const size = Math.hypot(it.transform[2], it.transform[3]);
+      if (!best || size > best.size) best = { row: L.charCodeAt(0) - 65, col: N, size, label: L + N };
+    }
+    out.push(best);
+  }
+  return out;
+}
+function labelOrder(labels, asCols) {
+  const got = labels.map((l, i) => l && { ...l, page: i + 1 }).filter(Boolean);
+  if (got.length < Math.max(2, Math.ceil(labels.length * 0.6))) return { why: got.length ? `Only ${got.length} of ${labels.length} pages have a label like A1` : "No labels like A1 found on the pages (they may be drawn as shapes, not text)" };
+  const r0 = Math.min(...got.map((l) => l.row)), c0 = Math.min(...got.map((l) => l.col));
+  const rows = Math.max(...got.map((l) => l.row)) - r0 + 1, cols = Math.max(...got.map((l) => l.col)) - c0 + 1;
+  if (rows * cols > 400) return { why: "The labels don't make a sensible grid" };
+  const grid = Array(rows * cols).fill(0);
+  for (const l of got) {
+    const k = (l.row - r0) * cols + (l.col - c0);
+    if (grid[k]) return { why: `Two pages are labelled ${l.label}` };
+    grid[k] = l.page;
+  }
+  // letters as columns: the same list, filled column by column
+  return { pages: pageList(grid), cols: asCols ? rows : cols, order: asCols ? "cols" : "rows", left: labels.length - got.length };
+}
+// [1,2,3,0,5] -> "1-3, 0, 5"
+function pageList(a) {
+  const out = [];
+  for (let i = 0; i < a.length; ) {
+    let j = i;
+    while (a[i] && j + 1 < a.length && a[j + 1] === a[j] + 1) j++;
+    out.push(j > i + 1 ? `${a[i]}-${a[j]}` : a[i] + (j === i + 1 ? `, ${a[j]}` : ""));
+    i = j + 1;
+  }
+  return out.join(", ");
+}
 function syncStitchInputs() {
   body.classList.toggle("stitching", !!S.stitch);
   if (!S.stitch) return;
@@ -1294,6 +1344,7 @@ function syncStitchInputs() {
   $("stOrder").value = st.order || "rows";
   for (const k of ["t", "r", "b", "l"]) $("trim_" + k).value = st.trim[k];
   $("stOverlap").value = Math.max(0, -gapsOf(st)[0]);
+  $("stJoin").checked = !!st.joinLines;
 }
 function readStitch(e) {
   const st = S.stitch;
@@ -1303,6 +1354,7 @@ function readStitch(e) {
   for (const k of ["t", "r", "b", "l"]) st.trim[k] = Math.max(0, parseFloat($("trim_" + k).value) || 0);
   // the one overlap field sets both directions; separate ones come from the arrange view
   if (e && e.target && e.target.id === "stOverlap") { st.overlap = Math.max(0, parseFloat($("stOverlap").value) || 0); st.gapX = st.gapY = -st.overlap; }
+  st.joinLines = $("stJoin").checked;
   if ($("trimSame").checked) {
     const v = st.trim.t;
     for (const k of ["r", "b", "l"]) { st.trim[k] = v; $("trim_" + k).value = v; }
@@ -1700,6 +1752,7 @@ $("page").onchange = (e) => {
   } else { S.stitch = null; S.pageNum = +e.target.value; }
   syncStitchInputs(); S.pat.w = 0; listSig = ""; renderPage().then(saveState);
 };
+$("stJoin").onchange = readStitch;
 ["stPages", "stCols", "stOverlap", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
 $("trimSame").onchange = readStitch;
 $("stOrder").onchange = readStitch;
@@ -1851,7 +1904,8 @@ async function arrangeOpen() {
   const d = AR.d = clone(S.stitch);
   [d.gapX, d.gapY] = gapsOf(d);
   d.turn = d.turn || 0; d.blank = d.blank | 0; d.order = d.order || "rows";
-  AR.v.fit = true; AR.gen++;
+  AR.v.fit = true; AR.gen++; AR.labels = null;
+  if (AR.labelPdf !== S.pdf) { AR.labelCache = null; AR.labelPdf = S.pdf; }
   arEl("arrange").hidden = false;
   arEl("arName").textContent = S.fileName || "";
   await arPageSize();
@@ -1896,12 +1950,14 @@ function arDraw() {
     g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
     pages.forEach((n, i) => { const src = n && AR.cache.get(n + ":" + d.turn + ":" + q); if (src) render.drawTile(g, q, lay, i, src, q, null); });
     g.globalCompositeOperation = "source-over";
+    AR.joined = d.joinLines ? render.joinLines(g, q, lay, pages) : 0;
     const sh = arEl("arSheet");
     sh.style.width = lay.wMM + "px"; sh.style.height = lay.hMM + "px";
     if (AR.v.fit) AR.v.fitTo(lay.wMM, lay.hMM);
     arOverlay(lay, pages);
     arEl("arCols").textContent = lay.cols; arEl("arRows").textContent = lay.rows;
-    arEl("arInfo").textContent = `${pages.filter(Boolean).length} pages · ${(lay.wMM / 10).toFixed(1)} × ${(lay.hMM / 10).toFixed(1)} cm`;
+    arEl("arInfo").textContent = `${pages.filter(Boolean).length} pages · ${(lay.wMM / 10).toFixed(1)} × ${(lay.hMM / 10).toFixed(1)} cm`
+      + (d.joinLines ? ` · ${AR.joined} lines joined` : "") + (AR.note ? " · " + AR.note : "");
   });
 }
 // page numbers, tile edges and column / row numbers, sized in screen px whatever the zoom
@@ -1938,8 +1994,10 @@ function arSync() {
   arEl("arTrim").textContent = same ? `${d.trim.t} mm` : "mixed";
   arEl("arGapX").value = d.gapX; arEl("arGapXv").textContent = `${d.gapX} mm`;
   arEl("arGapY").value = d.gapY; arEl("arGapYv").textContent = `${d.gapY} mm`;
+  arEl("arJoin").classList.toggle("on", !!d.joinLines);
 }
 function arChange(fn, relayout = true) {
+  AR.note = "";
   fn(AR.d);
   if (relayout) AR.v.fit = true;
   arSync(); arDraw();
@@ -1972,6 +2030,21 @@ function bindArrange() {
     await arPageSize(); arChange(() => {}); arLoad();
   };
   arEl("arOrder").onclick = () => arChange((d) => { d.order = d.order === "cols" ? "rows" : "cols"; });
+  arEl("arJoin").onclick = () => arChange((d) => { d.joinLines = !d.joinLines; }, false);
+  // pressed again, the letters are taken as columns instead of rows
+  arEl("arLabels").onclick = async () => {
+    const b = arEl("arLabels"), asCols = AR.labels === "rows";
+    b.disabled = true;
+    try {
+      AR.labelCache = AR.labelCache || await pageLabels();
+      const o = labelOrder(AR.labelCache, asCols);
+      if (!o.pages) { AR.note = o.why; arDraw(); return; }
+      AR.labels = asCols ? "cols" : "rows";
+      arChange((d) => Object.assign(d, { pages: o.pages, cols: o.cols, order: o.order, blank: 0, revCols: false, revRows: false }));
+      arLoad();
+      AR.note = `placed by labels, letters are ${asCols ? "columns" : "rows"} (press again to swap)` + (o.left ? ` · ${o.left} pages without a label left out` : "");
+    } finally { b.disabled = false; }
+  };
   arEl("arRevCols").onclick = () => arChange((d) => { d.revCols = !d.revCols; }, false);
   arEl("arRevRows").onclick = () => arChange((d) => { d.revRows = !d.revRows; }, false);
   for (const id of ["arGapX", "arGapY"]) arEl(id).oninput = (e) => arChange((d) => { d[id === "arGapX" ? "gapX" : "gapY"] = +e.target.value; }, false);
@@ -2123,5 +2196,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { pickPiece, HIST, histStep, alignGrain, mirrorPt, pieceLocal, straightLine, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { pageLabels, labelOrder, pageList, pickPiece, HIST, histStep, alignGrain, mirrorPt, pieceLocal, straightLine, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();

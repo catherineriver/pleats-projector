@@ -335,9 +335,11 @@
       <button class="btn" id="arOrder"></button>
       <button class="btn" id="arRevCols">Reverse columns</button>
       <button class="btn" id="arRevRows">Reverse rows</button></div></div>
+    <div class="grp"><span>Page labels</span><div class="ctl"><button class="btn" id="arLabels" title="Put each page where its label says: A1, A2, B1…">By labels A1, B2…</button></div></div>
     <div class="grp"><span>Trim each edge</span><div class="ctl"><button class="btn" data-ar="trim:-0.5">−</button><b class="val" id="arTrim"></b><button class="btn" data-ar="trim:0.5">+</button></div></div>
     <div class="grp"><span>Side to side</span><div class="ctl"><button class="btn" data-ar="gapX:-0.5">−</button><input type="range" id="arGapX" min="-40" max="20" step="0.5" aria-label="Side to side, mm"><button class="btn" data-ar="gapX:0.5">+</button><b class="val" id="arGapXv"></b></div></div>
     <div class="grp"><span>Up and down</span><div class="ctl"><button class="btn" data-ar="gapY:-0.5">−</button><input type="range" id="arGapY" min="-40" max="20" step="0.5" aria-label="Up and down, mm"><button class="btn" data-ar="gapY:0.5">+</button><b class="val" id="arGapYv"></b></div></div>
+    <div class="grp"><span>Gaps</span><div class="ctl"><button class="btn" id="arJoin" title="Draw lines on across small gaps between pages">Join lines</button></div></div>
   </footer>
 </div>
 
@@ -549,6 +551,7 @@
           <input id="trim_l" type="number" min="0" step="0.5" aria-label="Trim left" title="left"></div>
         <div class="row"><label class="hint" style="margin:0;width:62px" for="stOverlap">Overlap, mm</label>
           <input id="stOverlap" type="number" min="0" step="0.5"></div>
+        <div class="row"><label class="hint" style="margin:0"><input type="checkbox" id="stJoin"> Join lines across small gaps between pages</label></div>
         <div class="row"><button class="btn" id="arOpen">⊞ Arrange pages…</button></div>
         <p class="hint">Raise the trim until lines meet across the joins. If the pattern says to overlap pages, trim the outer margin and set the overlap instead. Use 0 or x in Pages for an empty spot, e.g. <code>1-3, x, 4-6</code>.</p>
       </fieldset>
