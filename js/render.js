@@ -198,6 +198,157 @@ PP.render = (() => {
   }
 
   // Tile home-print pages into one sheet. pages: page numbers, 0 = blank tile. L: see sheetLayout, plus turn.
+  // Lines that stop short of a seam between two pages are carried across it. Works on the drawn
+  // pixels, so it doesn't matter how the PDF clips its tiles: in a band either side of each seam,
+  // every bit of line is found with its ends that face the seam and its direction there; an end
+  // on one side is joined to an end on the other at the same place along the seam, pointing back
+  // at it, up to maxMM either side. Returns how many lines were joined.
+  function joinLines(ctx, q, lay, pages, { color = null, maxMM = 15 } = {}) {
+    const at = new Map();
+    pages.forEach((n, i) => { if (n) at.set(lay.at(i).join(","), i); });
+    let joined = 0;
+    for (const [key, i] of at) {
+      const [c, r] = key.split(",").map(Number);
+      for (const [dc, dr] of [[1, 0], [0, 1]]) {
+        const j = at.get(`${c + dc},${r + dr}`);
+        if (j !== undefined) joined += joinSeam(ctx, q, lay, i, j, !!dc, color, maxMM);
+      }
+    }
+    return joined;
+  }
+  function joinSeam(ctx, q, lay, i, j, vertical, color, maxMM) {
+    const [ax, ay] = lay.pos(i), [bx, by] = lay.pos(j);
+    const aEnd = vertical ? ax + lay.cw : ay + lay.ch, bStart = vertical ? bx : by;
+    if (aEnd > bStart + 0.01) return 0;          // the pages overlap there: lines already meet
+    // The band, u across the seam and v along it, looked at with at least 4 px per mm: a table
+    // render can be under 2 px/mm, where a hairline is a faint pixel and a line's end has no shape.
+    const W = ctx.canvas.width, H = ctx.canvas.height, k = Math.max(q, 4), f = k / q;
+    const cu0 = Math.max(0, Math.floor((aEnd - maxMM) * q)), cu1 = Math.min(vertical ? W : H, Math.ceil((bStart + maxMM) * q));
+    const along = vertical ? [ay, ay + lay.ch] : [ax, ax + lay.cw];
+    const cv0 = Math.max(0, Math.floor(along[0] * q)), cv1 = Math.min(vertical ? H : W, Math.ceil(along[1] * q));
+    const cnu = cu1 - cu0, cnv = cv1 - cv0;
+    if (cnu < 3 || cnv < 3) return 0;
+    const nu = Math.round(cnu * f), nv = Math.round(cnv * f);
+    let img;
+    if (f === 1) img = vertical ? ctx.getImageData(cu0, cv0, nu, nv) : ctx.getImageData(cv0, cu0, nv, nu);
+    else {
+      const t = document.createElement("canvas"), g = (t.width = vertical ? nu : nv, t.height = vertical ? nv : nu, t.getContext("2d"));
+      g.imageSmoothingQuality = "high";
+      if (vertical) g.drawImage(ctx.canvas, cu0, cv0, cnu, cnv, 0, 0, nu, nv); else g.drawImage(ctx.canvas, cv0, cu0, cnv, cnu, 0, 0, nv, nu);
+      img = g.getImageData(0, 0, t.width, t.height);
+    }
+    const d = img.data, at = (u, v) => 4 * (vertical ? v * nu + u : u * nv + v);
+    const ink = new Uint8Array(nu * nv);         // indexed u + v * nu
+    for (let v = 0; v < nv; v++) for (let u = 0; u < nu; u++) {
+      const o = at(u, v);
+      if (d[o + 3] > 40 && (color || Math.min(d[o], d[o + 1], d[o + 2]) < 210)) ink[u + v * nu] = 1;
+    }
+    const uA = Math.round(aEnd * k - cu0 * f), uB = Math.round(bStart * k - cu0 * f);     // A is u < uA, B is u >= uB
+    const ends = (side) => {
+      // radii for the direction: a 2 px line from a coarse render is 2f wide here, so they grow with f
+      const Rin = Math.max(2 * k, 6 * f), R = Math.max(4 * k, 2 * Rin);
+      const seen = new Uint8Array(nu * nv), out = [];
+      const inSide = (u) => (side ? u >= uB : u < uA);
+      for (let s = 0; s < nu * nv; s++) {
+        if (!ink[s] || seen[s] || !inSide(s % nu)) continue;
+        const px = [], st = [s]; seen[s] = 1;
+        while (st.length) {
+          const t = st.pop(), u = t % nu, v = (t - u) / nu; px.push(t);
+          for (let dv = -1; dv <= 1; dv++) for (let du = -1; du <= 1; du++) {
+            const uu = u + du, vv = v + dv, tt = uu + vv * nu;
+            if (uu < 0 || vv < 0 || uu >= nu || vv >= nv || !inSide(uu) || seen[tt] || !ink[tt]) continue;
+            seen[tt] = 1; st.push(tt);
+          }
+        }
+        // Its ends facing the seam: edge pixels with nothing of the line nearer the seam within
+        // 3 mm. Two lines crossing near the seam are one blob of ink but still have two ends.
+        const toward = side ? -1 : 1, edge = [];
+        for (const t of px) {
+          const u = t % nu, n = u + toward;
+          if (n < 0 || n >= nu || !inSide(n) || !ink[t + toward]) edge.push(t);
+        }
+        // nearest the seam first; a tip is an edge pixel with no pixel of the line before it within 3 mm
+        const isEdge = new Uint8Array(nu * nv); for (const t of edge) isEdge[t] = 1;
+        px.sort((x, y) => toward * ((y % nu) - (x % nu)));
+        const done = new Uint8Array(nu * nv), r3 = Math.max(2, Math.round(3 * k)), tips = [];
+        for (const t of px) {
+          const u = t % nu, v = (t - u) / nu;
+          if (isEdge[t] && (side ? u - uB : uA - 1 - u) <= maxMM * k) {
+            let top = true;
+            for (let dv = -r3; dv <= r3 && top; dv++) for (let du = -r3; du <= r3; du++) {
+              const uu = u + du, vv = v + dv;
+              if (uu < 0 || vv < 0 || uu >= nu || vv >= nv || du * du + dv * dv > r3 * r3) continue;
+              if (done[uu + vv * nu]) { top = false; break; }
+            }
+            if (top) tips.push([u, v]);
+          }
+          done[t] = 1;
+        }
+        for (const [eu, ev] of tips) {
+          // its direction: the main axis of the line near the end, pointing at the seam. First from
+          // what's close (2 mm), then again from what's further (4 mm) along that axis, so a line
+          // crossing close by doesn't tip it.
+          const axis = (pts) => {
+            let mu = 0, mv = 0; for (const [u, v] of pts) { mu += u; mv += v; } mu /= pts.length; mv /= pts.length;
+            let suu = 0, svv = 0, suv = 0;
+            for (const [u, v] of pts) { suu += (u - mu) ** 2; svv += (v - mv) ** 2; suv += (u - mu) * (v - mv); }
+            const th = 0.5 * Math.atan2(2 * suv, suu - svv);
+            let du = Math.cos(th), dv = Math.sin(th);
+            if ((eu - mu) * du + (ev - mv) * dv < 0) { du = -du; dv = -dv; }
+            return { mu, mv, du, dv };
+          };
+          const disc = [];
+          for (const t of px) { const u = t % nu, v = (t - u) / nu; if (Math.hypot(u - eu, v - ev) <= R) disc.push([u, v]); }
+          const inner = disc.filter(([u, v]) => Math.hypot(u - eu, v - ev) <= Rin);
+          if (inner.length < 2) continue;
+          const a0 = axis(inner), band = Math.max(1, 0.6 * k, 1.2 * f);
+          const near = disc.filter(([u, v]) => Math.abs((u - eu) * a0.dv - (v - ev) * a0.du) <= band);
+          if (near.length < 2) continue;
+          const { mu, mv, du, dv } = axis(near), n = near.length;
+          let darkest = 255 * 3, ink0 = at(eu, ev);
+          for (const [u, v] of near) { const o = at(u, v), sum = d[o] + d[o + 1] + d[o + 2]; if (sum < darkest) { darkest = sum; ink0 = o; } }
+          let lo = Infinity, hi = -Infinity;
+          for (const [u, v] of near) { const t = (u - mu) * du + (v - mv) * dv; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+          const len = hi - lo, width = n / Math.max(1, len);
+          // a dot, a blob or a letter's stroke, not a line: lines are at least 3.5 mm long here
+          if (len < 3.5 * k || width > 2 * k + 2 * f) continue;      // (a pixel of the render is f wide here)
+          if (du * toward < 0.26) continue;          // runs along the seam (within 15°) or turns away from it
+          out.push({ u: eu + 0.5, v: ev + 0.5, du, dv, width, rgba: [d[ink0], d[ink0 + 1], d[ink0 + 2]] });
+        }
+      }
+      return out;
+    };
+    const A = ends(false), B = ends(true), pairs = [], cosMax = Math.cos(12 * Math.PI / 180);
+    // The pages show the same pattern up to the seam, so an end on one side meets the same line
+    // on the other at the same place along the seam, only a blank strip (the untrimmed margins,
+    // or the gap) apart; the two ends point at each other. A tilted line just gets a short kink.
+    const off = 1.5 * k;
+    for (const a of A) for (const b of B) {
+      const gu = b.u - a.u, gv = Math.abs(b.v - a.v);
+      if (gv > off || gu < 1.5 || gu > (maxMM * 2 + bStart - aEnd) * k) continue;
+      const c = -(a.du * b.du + a.dv * b.dv);
+      if (c < cosMax) continue;
+      pairs.push({ a, b, cost: gv / off + (1 - c) * 20 });
+    }
+    pairs.sort((x, y) => x.cost - y.cost);
+    const used = new Set();
+    let n = 0;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.lineCap = "round";
+    for (const { a, b } of pairs) {
+      if (used.has(a) || used.has(b)) continue;
+      used.add(a); used.add(b); n++;
+      const P = (e) => (vertical ? [cu0 + e.u / f, cv0 + e.v / f] : [cv0 + e.v / f, cu0 + e.u / f]);
+      ctx.strokeStyle = color || `rgb(${a.rgba.join(",")})`;
+      ctx.lineWidth = Math.max(1, (a.width + b.width) / 2 / f);
+      ctx.beginPath(); ctx.moveTo(...P(a)); ctx.lineTo(...P(b)); ctx.stroke();
+    }
+    ctx.restore();
+    return n;
+  }
+
   async function renderStitched(pdf, pages, L, opts) {
     const first = await pdf.getPage(pages.find((n) => n > 0) || 1);
     const lay = sheetLayout(pages.length, pageMM(first, L.turn), L), { wMM, hMM } = lay;
@@ -223,10 +374,11 @@ PP.render = (() => {
         Object.assign(p.strokes, { dx: tx - lay.trim.l, dy: ty - lay.trim.t, clip: [tx, ty, lay.cw, lay.ch] });
         strokes.push(p.strokes);
       }
+      if (L.joinLines) canvas.joined = joinLines(ctx, q, lay, pages, { color: opts.color });
       return canvas;
     })();
     return { canvas, wMM, hMM, task, strokes, done };
   }
 
-  return { renderPage, renderStitched, tileGrid, sheetLayout, drawTile, drawPage, flattenPath, pageMM, PT_MM };
+  return { joinLines, renderPage, renderStitched, tileGrid, sheetLayout, drawTile, drawPage, flattenPath, pageMM, PT_MM };
 })();

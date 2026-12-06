@@ -3,6 +3,7 @@
 "use strict";
 (() => {
 const { geo, store, render, projects } = PP;
+const { t, tn } = PP.i18n;
 // The panel can move into its own window (see "control window"), so look there too
 let ctl = null;
 const $ = (id) => document.getElementById(id) || (ctl && !ctl.closed ? ctl.document.getElementById(id) : null);
@@ -141,7 +142,7 @@ let badTimer;
 function flashBad() {
   body.classList.add("bad-quad");
   $("calMsg").style.color = "";
-  $("calMsg").textContent = "Corners must stay in order: top-left, top-right, bottom-right, bottom-left.";
+  $("calMsg").textContent = t("Corners must stay in order: top-left, top-right, bottom-right, bottom-left.");
   clearTimeout(badTimer);
   badTimer = setTimeout(() => { body.classList.remove("bad-quad"); $("calMsg").textContent = ""; }, 1600);
 }
@@ -197,7 +198,8 @@ function usePreset() {
   const now = screenNow();
   $("calMsg").style.color = "";
   if (p.screen && (Math.abs(p.screen.w - now.w) > 2 || Math.abs(p.screen.h - now.h) > 2))
-    $("calMsg").textContent = `“${p.name}” was made at ${p.screen.w}×${p.screen.h}${p.screen.fullscreen ? " full screen" : ""}; this window is ${now.w}×${now.h}. Match that first, or re-check the corners.`;
+    $("calMsg").textContent = t("“{name}” was made at {was}; this window is {now}. Match that first, or re-check the corners.",
+      { name: p.name, was: `${p.screen.w}×${p.screen.h}${p.screen.fullscreen ? t(" full screen") : ""}`, now: `${now.w}×${now.h}` });
 }
 function deletePreset() {
   const all = presets(), n = $("presetSel").value;
@@ -224,7 +226,7 @@ function showDots(on = !dotsOn()) {
   }
   if (!on) stopCamera();
   body.classList.toggle("dots-on", on); el.hidden = !on;
-  $("dotsBtn").textContent = on ? "Hide dots" : "Show dots";
+  $("dotsBtn").textContent = on ? t("Hide dots") : t("Show dots");
 }
 document.getElementById("dots").addEventListener("click", () => showDots(false));
 
@@ -242,7 +244,7 @@ async function startCamera() {
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
   } catch (_) {
     $("calMsg").style.color = "";
-    $("calMsg").textContent = "The camera didn't start. Allow it for this page, or use the camera app with a second phone and “Choose photo”.";
+    $("calMsg").textContent = t("The camera didn't start. Allow it for this page, or use the camera app with a second phone and “Choose photo”.");
     return;
   }
   showDots(true);
@@ -255,7 +257,7 @@ async function startCamera() {
     if (!cam) return;
     if (Date.now() - t0 > 60000) {
       showDots(false);
-      $("calMsg").textContent = "Couldn't see all 6 dots. Turn the room light on, step back so the whole mat is in view, and try again.";
+      $("calMsg").textContent = t("Couldn't see all 6 dots. Turn the room light on, step back so the whole mat is in view, and try again.");
       return;
     }
     const c = v.videoWidth ? frame(v, 1000) : null;
@@ -271,7 +273,7 @@ async function startCamera() {
   camTimer = setTimeout(look, 800);                     // the camera settles its exposure first
 }
 function camMsg(n) {
-  camEl("camMsg").textContent = `Point the phone at the table so every dot is in view, and hold still · ${n} of 6 dots seen · tap to stop`;
+  camEl("camMsg").textContent = t("Point the phone at the table so every dot is in view, and hold still · {n} of 6 dots seen · tap to stop", { n });
 }
 // one video frame on a canvas, at most `max` px on its long side
 function frame(v, max) {
@@ -302,7 +304,7 @@ async function openPhoto(file) {
     c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
     c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
   } catch (_) {
-    $("calMsg").textContent = "Couldn't open that photo. Try a JPEG or PNG.";
+    $("calMsg").textContent = t("Couldn't open that photo. Try a JPEG or PNG.");
     return;
   } finally { URL.revokeObjectURL(url); }
   usePhoto(c);
@@ -315,9 +317,9 @@ function usePhoto(c) {
   const r = PP.autocal.match(dots.pts, blobs);
   PH.found = r.H ? Object.assign(r, { screen: dots.screen }) : null;
   $("panel").classList.remove("hidden"); $("panel").classList.add("photo-mode"); $("photoView").hidden = false; placePanel();
-  if (PH.found) photoMsg("Found the 6 dots. Now tap the 4 corners of the grid area, in any order. Drag a point to fine-tune it.");
-  else if (r.error === "few") photoMsg(`Found ${r.found} bright spot${r.found === 1 ? "" : "s"}, need the 6 dots. Retake it with every dot on the table and the room light on.`, true);
-  else photoMsg("Something else bright is in the photo (a lamp, a window, glare), so the dots can't be told apart. Retake it without that.", true);
+  if (PH.found) photoMsg(t("Found the 6 dots. Now tap the 4 corners of the grid area, in any order. Drag a point to fine-tune it."));
+  else if (r.error === "few") photoMsg(tn(r.found, "Found {n} bright spot, need the 6 dots. Retake it with every dot on the table and the room light on.", "Found {n} bright spots, need the 6 dots. Retake it with every dot on the table and the room light on."), true);
+  else photoMsg(t("Something else bright is in the photo (a lamp, a window, glare), so the dots can't be told apart. Retake it without that."), true);
   updatePhotoButtons();
   requestAnimationFrame(() => drawPhoto());
 }
@@ -400,19 +402,21 @@ function usePhotoCorners() {
   if (!PH.found || PH.taps.length !== 4 || !S.edit) return;
   const corners = PP.autocal.cornersFromPhoto(PH.found.H, PH.taps);
   if (!corners || !geo.isGoodQuad(corners)) {
-    photoMsg("Those taps don't make a usable shape on the screen. Check each point sits on a grid corner.", true);
+    photoMsg(t("Those taps don't make a usable shape on the screen. Check each point sits on a grid corner."), true);
     return;
   }
   const screen = PH.found.screen;
   closePhoto();
   if (!setCorners(corners)) return;
   const now = screenNow(), W = innerWidth, H = innerHeight;
-  let msg = "Corners set from the photo. Check them on the mat, nudge if needed, then Save.";
-  if (corners.some(([x, y]) => x < 0 || y < 0 || x > W || y > H)) msg += " Some corners are off the screen: the projection doesn't reach the whole mat.";
-  if (Math.abs(screen.w - now.w) > 2 || Math.abs(screen.h - now.h) > 2)
-    msg = `The dots were shown at ${screen.w}×${screen.h}; this window is ${now.w}×${now.h}. Show the dots and take the photo again at this size.`;
+  let msg = t("Corners set from the photo. Check them on the mat, nudge if needed, then Save."), ok = true;
+  if (corners.some(([x, y]) => x < 0 || y < 0 || x > W || y > H)) msg += t(" Some corners are off the screen: the projection doesn't reach the whole mat.");
+  if (Math.abs(screen.w - now.w) > 2 || Math.abs(screen.h - now.h) > 2) {
+    msg = t("The dots were shown at {was}; this window is {now}. Show the dots and take the photo again at this size.", { was: `${screen.w}×${screen.h}`, now: `${now.w}×${now.h}` });
+    ok = false;
+  }
   $("calMsg").textContent = msg;
-  $("calMsg").style.color = msg.startsWith("Corners set") ? "var(--ok)" : "";
+  $("calMsg").style.color = ok ? "var(--ok)" : "";
 }
 
 // Has the screen changed since calibrating? (PP #309, #280, #429, #203)
@@ -420,8 +424,8 @@ function mismatch() {
   if (!S.cal || S.edit || !S.cal.screen) return null;
   const was = S.cal.screen, now = screenNow();
   if (Math.abs(was.w - now.w) <= 2 && Math.abs(was.h - now.h) <= 2) return null;
-  const fmt = (s) => `${s.w}×${s.h}${s.fullscreen ? " full screen" : " window"}`;
-  return { was, now, text: `Calibrated at ${fmt(was)}, now ${fmt(now)}.` , fsFix: was.fullscreen && !now.fullscreen };
+  const fmt = (s) => `${s.w}×${s.h}${s.fullscreen ? t(" full screen") : t(" window")}`;
+  return { was, now, text: t("Calibrated at {was}, now {now}.", { was: fmt(was), now: fmt(now) }), fsFix: was.fullscreen && !now.fullscreen };
 }
 function placeWarning() {
   const m = mismatch();
@@ -429,7 +433,7 @@ function placeWarning() {
   const box = $("warn");
   $("warnDot").hidden = !m;
   $("panelWarn").hidden = !m;
-  if (m) $("panelWarnText").textContent = m.text + " Sizes on the table are not reliable.";
+  if (m) $("panelWarnText").textContent = m.text + t(" Sizes on the table are not reliable.");
   if (!m || S.warnDismissed) { box.hidden = true; drawCheck(); return; }
   $("warnText").textContent = m.text;
   $("warnFs").hidden = !m.fsFix;
@@ -462,8 +466,8 @@ function drawGrid() {
     g.appendChild(svgEl("line", { x1: 0, y1: 0, x2: w, y2: h, class: "diag" }));
     g.appendChild(svgEl("line", { x1: w, y1: 0, x2: 0, y2: h, class: "diag" }));
     const d = Math.hypot(w, h);
-    $("diagExpect").textContent = S.edit.unit === "in" ? (d / 25.4).toFixed(2) + " in" : (d / 10).toFixed(1) + " cm";
-    $("diagUnit1").textContent = $("diagUnit2").textContent = S.edit.unit;
+    $("diagExpect").textContent = S.edit.unit === "in" ? (d / 25.4).toFixed(2) + t(" in") : (d / 10).toFixed(1) + t(" cm");
+    $("diagUnit1").textContent = $("diagUnit2").textContent = t(S.edit.unit);
   }
 }
 // Measured diagonals on the table -> which corners to move, and roughly how far
@@ -475,9 +479,10 @@ function diagAdvice() {
   const tol = Math.max(1, D * 0.001);    // 1 mm, or 0.1 % on big tables
   const px = screenPxPerMM();
   const say = (err, a, b) => Math.abs(err) <= tol ? "" :
-    `${a} ↔ ${b} is ${Math.abs(err).toFixed(1)} mm too ${err > 0 ? "long" : "short"}: move both ${err > 0 ? "in" : "out"} along it about ${Math.max(1, Math.round(Math.abs(err) / 2 * px))} px each. `;
+    t(err > 0 ? "{a} ↔ {b} is {mm} mm too long: move both in along it about {px} px each. " : "{a} ↔ {b} is {mm} mm too short: move both out along it about {px} px each. ",
+      { a: t(a), b: t(b), mm: Math.abs(err).toFixed(1), px: Math.max(1, Math.round(Math.abs(err) / 2 * px)) });
   const msg = say(d1 - D, "Top-left", "bottom-right") + say(d2 - D, "top-right", "bottom-left");
-  out.textContent = msg || "Both diagonals match: the corners are square.";
+  out.textContent = msg || t("Both diagonals match: the corners are square.");
   out.style.color = msg ? "var(--accent)" : "var(--ok)";
 }
 function drawCheck() {
@@ -494,14 +499,14 @@ function drawCheck() {
     g.appendChild(svgEl("line", { x1: x, y1: y + i * 10, x2: x + t, y2: y + i * 10, "stroke-width": 0.6 }));
   }
   const label = svgEl("text", { x: x + 2, y: y + s + 7, "font-size": 6, "font-family": "sans-serif" });
-  label.textContent = body.classList.contains("mismatch") ? "10 cm? recalibrate" : "10 cm";
+  label.textContent = body.classList.contains("mismatch") ? t("10 cm? recalibrate") : t("10 cm");
   g.appendChild(label);
 }
 
 /* ================= corner handles ================= */
 const handles = ["top-left", "top-right", "bottom-right", "bottom-left"].map((name, i) => {
   const h = document.createElement("div");
-  h.className = "handle"; h.innerHTML = `<span>${name}</span>`;
+  h.className = "handle"; h.innerHTML = `<span>${t(name)}</span>`;
   h.addEventListener("pointerdown", (e) => {
     e.preventDefault(); e.stopPropagation();
     selectHandle(i); h.setPointerCapture(e.pointerId);
@@ -589,7 +594,7 @@ function syncScaleInput() {
 const lineKey = () => (S.stitch ? "stitch" : "p" + S.pageNum);
 const curLines = () => (S.lines[lineKey()] = S.lines[lineKey()] || []);
 const unitMM = () => MM[(S.cal || active()).unit];
-const fmtLen = (mm) => S.cal && S.cal.unit === "in" ? (mm / 25.4).toFixed(2) + "″" : (mm / 10).toFixed(1) + " cm";
+const fmtLen = (mm) => S.cal && S.cal.unit === "in" ? (mm / 25.4).toFixed(2) + "″" : (mm / 10).toFixed(1) + t(" cm");
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const tableLen = (l) => dist(l.a, l.b) * (S.pat.scale || 1);      // what a tape measure on the table reads
 
@@ -620,24 +625,24 @@ function buildLineList() {
   box.replaceChildren(...lines.map((l, i) => {
     const row = d.createElement("div"); row.className = "row line-row";
     const len = Object.assign(d.createElement("input"), { type: "number", min: "0", step: "0.1",
-      value: +(tableLen(l) / unitMM()).toFixed(2), title: "Type a length: the line keeps its direction" });
-    len.setAttribute("aria-label", `Line ${i + 1} length`);
+      value: +(tableLen(l) / unitMM()).toFixed(2), title: t("Type a length: the line keeps its direction") });
+    len.setAttribute("aria-label", t("Line {i} length", { i: i + 1 }));
     len.onchange = () => setLineLength(i, parseFloat(len.value) * unitMM());
-    const scale = Object.assign(d.createElement("button"), { className: "btn small", textContent: "Is really…",
-      title: "Type the true length of this line to correct the pattern's scale" });
+    const scale = Object.assign(d.createElement("button"), { className: "btn small", textContent: t("Is really…"),
+      title: t("Type the true length of this line to correct the pattern's scale") });
     scale.onclick = () => {
       const v = parseFloat(len.value);
       len.focus();
       row.querySelector(".fix")?.remove();
       const fix = d.createElement("div"); fix.className = "row fix";
       const inp = Object.assign(d.createElement("input"), { type: "number", min: "0", step: "0.1", value: v });
-      inp.setAttribute("aria-label", "True length");
-      const ok = Object.assign(d.createElement("button"), { className: "btn small primary", textContent: "Set scale" });
+      inp.setAttribute("aria-label", t("True length"));
+      const ok = Object.assign(d.createElement("button"), { className: "btn small primary", textContent: t("Set scale") });
       ok.onclick = () => scaleFromLine(i, parseFloat(inp.value) * unitMM());
-      fix.append(d.createTextNode("True length "), inp, d.createTextNode(" " + u + " "), ok);
+      fix.append(d.createTextNode(t("True length") + " "), inp, d.createTextNode(" " + t(u) + " "), ok);
       row.after(fix); inp.focus(); inp.select();
     };
-    const del = Object.assign(d.createElement("button"), { className: "btn small", textContent: "✕", title: "Delete line" });
+    const del = Object.assign(d.createElement("button"), { className: "btn small", textContent: "✕", title: t("Delete line") });
     del.onclick = () => { curLines().splice(i, 1); listSig = ""; drawMeasure(); saveState(); };
     row.append(d.createTextNode(`${i + 1}`), len, d.createTextNode(u), scale, del);
     return row;
@@ -659,7 +664,7 @@ function scaleFromLine(i, mm) {
   setScale((S.pat.scale || 1) * mm / cur);
 }
 function setMeasuring(on) {
-  if (on && piecesOn()) { status("Measure works on the whole sheet: tick “Show the whole sheet” in Pieces first"); on = false; }
+  if (on && piecesOn()) { status(t("Measure works on the whole sheet: tick “Show the whole sheet” in Pieces first")); on = false; }
   S.measuring = on;
   body.classList.toggle("measuring", on);
   const b = $("measureBtn"); if (b) b.classList.toggle("primary", on);
@@ -715,7 +720,7 @@ function drawErase(live) {
 }
 // what = "area" (draw around), "line" (tap a line), or false
 function setErasing(what) {
-  if (what === "area" && piecesOn()) { status("Hide an area works on the whole sheet: tick “Show the whole sheet” in Pieces first"); what = false; }
+  if (what === "area" && piecesOn()) { status(t("Hide an area works on the whole sheet: tick “Show the whole sheet” in Pieces first")); what = false; }
   if (what) setMeasuring(false);
   S.erasing = what || false;
   body.classList.toggle("erasing", !!what);
@@ -752,7 +757,10 @@ const segDist = (p, a, b) => {
 function lineAt(x, y, px = 14) {
   let P = screenToSheet(x, y), Q = screenToSheet(x + 1, y);
   const pc = pieceAtSheet(P);
-  if (pc) { P = sheetToPiece(pc, P); Q = sheetToPiece(pc, Q); }
+  if (pc) {      // on the mirrored half of a piece cut on the fold, look at the matching place on the piece
+    const u = sheetToPiece(pc, P), l = pieceLocal(pc, P), mirrored = l[0] !== u[0] || l[1] !== u[1];
+    P = l; Q = sheetToPiece(pc, Q); if (mirrored) Q = mirrorPt(pc, Q);
+  }
   let best = px * (Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 0.1), hit = null;
   for (const tile of S.strokes) {
     const p = [P[0] - tile.dx, P[1] - tile.dy];
@@ -768,7 +776,7 @@ function lineAt(x, y, px = 14) {
 }
 function lineDelPointer(e) {
   const key = lineAt(e.clientX, e.clientY);
-  if (!key || S.gone.includes(key)) { status("No line there: tap right on a line"); return; }
+  if (!key || S.gone.includes(key)) { status(t("No line there: tap right on a line")); return; }
   S.gone.push(key); undoStack.push("line");
   renderPage(); syncEraseButtons(); saveState();
 }
@@ -795,7 +803,11 @@ function erasePointer(e) {
 // (sig): if the pages are joined differently later they no longer fit and are set aside.
 const pieceLayer = Object.assign(document.createElement("div"), { id: "pieceLayer" });
 const pieceEls = new Map();
-const layoutSig = () => (S.stitch ? JSON.stringify([stitchPages(S.stitch), stitchLayout(S.stitch)]) : lineKey());
+const layoutSig = () => {
+  if (!S.stitch) return lineKey();
+  const { joinLines, ...lay } = stitchLayout(S.stitch);     // joined lines don't move anything
+  return JSON.stringify([stitchPages(S.stitch), lay]);
+};
 const curPieces = () => S.pieces[lineKey()] || null;
 const piecesOn = () => { const e = curPieces(); return !!(e && e.list.length && !e.sheet && e.sig === layoutSig()); };
 const selPiece = () => (piecesOn() && curPieces().list.find((p) => p.id === S.selPiece)) || null;
@@ -813,20 +825,36 @@ function sheetToPiece(pc, [X, Y]) {
   const a = pc.rot * Math.PI / 180, f = pc.flip ? -1 : 1, x0 = X - pc.c[0] - pc.dx, y0 = Y - pc.c[1] - pc.dy;
   return [pc.c[0] + (Math.cos(a) * x0 + Math.sin(a) * y0) * f, pc.c[1] - Math.sin(a) * x0 + Math.cos(a) * y0];
 }
+// A piece cut on the fold shows its other half too: its outline mirrored about the fold line.
+// Reflecting twice is no change, so the same function maps both ways.
+function mirrorPt(pc, [u, v]) {
+  const [[ax, ay], [bx, by]] = pc.fold, vx = bx - ax, vy = by - ay, L = vx * vx + vy * vy || 1;
+  const t = ((u - ax) * vx + (v - ay) * vy) / L, fx = ax + t * vx, fy = ay + t * vy;
+  return [2 * fx - u, 2 * fy - v];
+}
+// where on the piece (as marked) a sheet point is, through the mirrored half if that's where it is
+function pieceLocal(pc, P) {
+  const u = sheetToPiece(pc, P);
+  if (PP.pieces.hits(u, pc.poly) || !pc.fold) return u;
+  const m = mirrorPt(pc, u);
+  return PP.pieces.hits(m, pc.poly) ? m : u;
+}
 // the topmost shown piece under a sheet point
 function pieceAtSheet(P) {
   if (!piecesOn()) return null;
   const list = curPieces().list;
   for (let i = list.length - 1; i >= 0; i--) {
     const pc = list[i];
-    if (pc.show && PP.pieces.hits(sheetToPiece(pc, P), pc.poly)) return pc;
+    if (pc.show && PP.pieces.hits(pieceLocal(pc, P), pc.poly)) return pc;
   }
   return null;
 }
 const screenToSheet = (x, y) => matToPat(screenToMat(x, y));
 // Cut every piece out of the freshly rendered sheet
-function buildPieces(base = $("pattern").querySelector("canvas:not(.piece)")) {
-  pieceLayer.replaceChildren(); pieceEls.clear();
+const mirrorEls = new Map();
+const pieceGuide = svgEl("svg", { id: "pieceGuide" });
+function buildPieces(base = $("pattern").querySelector("canvas:not(.piece):not(.piece-mirror)")) {
+  pieceLayer.replaceChildren(); pieceEls.clear(); mirrorEls.clear();
   const on = piecesOn();
   body.classList.toggle("pieces-on", on);
   const wMM = base ? parseFloat(base.style.width) : 0;     // S.pat.w may not be set yet on the first render
@@ -846,7 +874,15 @@ function buildPieces(base = $("pattern").querySelector("canvas:not(.piece)")) {
         transformOrigin: `${pc.c[0] - bx}px ${pc.c[1] - by}px` });
       pieceEls.set(pc.id, c);
       pieceLayer.append(c);
+      if (pc.fold) {
+        const m = document.createElement("canvas");
+        m.width = c.width; m.height = c.height; m.getContext("2d").drawImage(c, 0, 0);
+        m.className = "piece-mirror"; m.style.cssText = c.style.cssText;
+        mirrorEls.set(pc.id, m);
+        pieceLayer.append(m);
+      }
     }
+    pieceLayer.append(pieceGuide);
   }
   placePieces();
   buildPieceList();
@@ -856,13 +892,39 @@ function placePieces() {
   for (const pc of curPieces().list) {
     const el = pieceEls.get(pc.id);
     if (!el) continue;
-    el.style.transform = `translate(${pc.dx}px, ${pc.dy}px) rotate(${pc.rot}deg) scaleX(${pc.flip ? -1 : 1})`;
-    el.hidden = !pc.show;
-    el.classList.toggle("sel", pc.id === S.selPiece);
-    el.classList.toggle("cut", !!pc.cut);
+    const t = `translate(${pc.dx}px, ${pc.dy}px) rotate(${pc.rot}deg) scaleX(${pc.flip ? -1 : 1})`;
+    el.style.transform = t;
+    const m = mirrorEls.get(pc.id);
+    if (m) {      // the same, then reflected about the fold (in the piece's own frame, from its centre)
+      const [[ax, ay], [bx, by]] = pc.fold, px = ax - pc.c[0], py = ay - pc.c[1], th = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+      m.style.transform = `${t} translate(${px}px, ${py}px) rotate(${th}deg) scaleY(-1) rotate(${-th}deg) translate(${-px}px, ${-py}px)`;
+    }
+    for (const e of m ? [el, m] : [el]) {
+      e.hidden = !pc.show;
+      e.classList.toggle("sel", pc.id === S.selPiece);
+      e.classList.toggle("cut", !!pc.cut);
+    }
   }
+  drawGuides();
   syncRotInput();
   drawMini();
+}
+// The picked piece's grainline runs right across the table, to measure to the selvedge from;
+// a fold line is drawn where the two halves meet.
+function drawGuides(live) {
+  const out = [], L = 4000;
+  const line = (a, b, cls) => out.push(svgEl("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: cls }));
+  for (const pc of piecesOn() ? curPieces().list : []) {
+    if (!pc.show) continue;
+    if (pc.fold) line(pieceToSheet(pc, pc.fold[0]), pieceToSheet(pc, pc.fold[1]), "fold");
+    if (pc.grain && pc.id === S.selPiece) {
+      const a = pieceToSheet(pc, pc.grain[0]), b = pieceToSheet(pc, pc.grain[1]), n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const ux = (b[0] - a[0]) / n * L, uy = (b[1] - a[1]) / n * L;
+      line([a[0] - ux, a[1] - uy], [a[0] + ux, a[1] + uy], "grain");
+    }
+  }
+  if (live) line(live[0], live[1], "live");
+  pieceGuide.replaceChildren(...out);
 }
 function pieceChanged() { placePieces(); saveState(); }
 // the Move controls work on the picked piece, or the whole pattern when none is picked
@@ -874,6 +936,79 @@ function pickPiece(pc) {
   S.selPiece = pc ? pc.id : null;
   placePieces(); buildPieceList();
 }
+// The PDF's own straight line under a tap, or along a drag, in the piece's frame (sheet mm as
+// marked). Snapping to the drawn line puts the fold exactly on the edge, not a fingertip off it.
+function straightLine(a, b, tol) {
+  const drag = Math.hypot(b[0] - a[0], b[1] - a[1]) > 4, dir = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  let best = null, bestD = tol;
+  for (const tile of S.strokes) for (const s of tile) for (const raw of s.path) {
+    const poly = (s.flat = s.flat || new Map()).get(raw) || s.flat.set(raw, render.flattenPath(raw)).get(raw);
+    for (let i = 1; i < poly.length; i++) {
+      const p = [poly[i - 1][0] + tile.dx, poly[i - 1][1] + tile.dy], q = [poly[i][0] + tile.dx, poly[i][1] + tile.dy];
+      if (tile.clip) { const [cx, cy, cw, ch] = tile.clip, m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; if (m[0] < cx || m[1] < cy || m[0] > cx + cw || m[1] > cy + ch) continue; }
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 8) continue;
+      let d;
+      if (drag) {
+        let da = Math.abs(normDeg((Math.atan2(q[1] - p[1], q[0] - p[0]) - dir) * 180 / Math.PI)); da = Math.min(da, 180 - da);
+        if (da > 5) continue;
+        d = (segDist(p, a, b) + segDist(q, a, b) + segDist(a, p, q) + segDist(b, p, q)) / 4;
+      } else d = segDist(a, p, q);
+      if (d < bestD || (d === bestD && best && len > best.len)) { bestD = d; best = { p, q, len }; }
+    }
+  }
+  if (!best) return drag ? [a, b] : null;
+  if (!drag) return [best.p, best.q];
+  // the drawn line, as long as the drag
+  const { p, q, len } = best, ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
+  const at = (r) => { const t = (r[0] - p[0]) * ux + (r[1] - p[1]) * uy; return [p[0] + t * ux, p[1] + t * uy]; };
+  return [at(a), at(b)];
+}
+const round2 = (pt) => pt.map((v) => +v.toFixed(2));
+// Grainline on the table: turn the piece so its grainline lies along the table's length,
+// across it, or on the bias. Measured on the mat, so turning or mirroring the whole pattern counts.
+function alignGrain(pc, how = "along") {
+  if (!pc || !pc.grain) return;
+  const a = patToMat(pieceToSheet(pc, pc.grain[0])), b = patToMat(pieceToSheet(pc, pc.grain[1]));
+  const { w, h } = matMM(), base = w >= h ? 0 : 90;
+  const target = base + { along: 0, across: 90, bias: 45 }[how];
+  let d = normDeg(target - Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI);
+  if (d > 90) d -= 180; else if (d <= -90) d += 180;       // a grainline has no direction
+  pc.rot = +normDeg(pc.rot + d * (S.pat.flip ? -1 : 1)).toFixed(2);
+  pc.grainHow = how;
+  pieceChanged(); buildPieceList();
+}
+function setPieceTool(what) {
+  if (what && !selPiece()) { status(t("Pick a piece on the table first")); what = null; }
+  if (what) { setMeasuring(false); setErasing(false); }
+  S.pieceTool = what || null;
+  body.classList.toggle("piece-tool", !!what);
+  $("pcGrain").classList.toggle("primary", what === "grain");
+  $("pcFold").classList.toggle("primary", what === "fold");
+  if (what) status(t(what === "grain" ? "Tap the grainline printed on the piece, or drag along it" : "Tap the edge of the piece that goes on the fold"));
+}
+function pieceToolPointer(e) {
+  const st = $("stage"), pc = selPiece(), what = S.pieceTool;
+  if (!pc) { setPieceTool(null); return; }
+  const s0 = screenToSheet(e.clientX, e.clientY);
+  let s1 = s0;
+  try { st.setPointerCapture(e.pointerId); } catch (_) {}
+  const move = (ev) => { s1 = screenToSheet(ev.clientX, ev.clientY); drawGuides([s0, s1]); };
+  const up = () => {
+    st.removeEventListener("pointermove", move); st.removeEventListener("pointerup", up); st.removeEventListener("pointercancel", up);
+    const P = screenToSheet(e.clientX, e.clientY), Q = screenToSheet(e.clientX + 14, e.clientY);
+    const tol = Math.max(2, Math.hypot(Q[0] - P[0], Q[1] - P[1]));   // ~14 screen px, at least 2 mm
+    const ln = straightLine(pieceLocal(pc, s0), pieceLocal(pc, s1), tol);
+    drawGuides();
+    if (!ln) { status(t("No straight line there: tap right on the line, or drag along it")); return; }
+    pc[what] = [round2(ln[0]), round2(ln[1])];
+    setPieceTool(null);
+    if (what === "grain") alignGrain(pc, pc.grainHow || "along");
+    else { buildPieces(); saveState(); status(t("Fold set: the other half is shown mirrored")); }
+  };
+  st.addEventListener("pointermove", move); st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+}
+
 // the list in the Pieces flyout
 function buildPieceList() {
   const box = $("pcList");
@@ -882,15 +1017,24 @@ function buildPieceList() {
   $("pcStale").hidden = !stale;
   $("pcTools").hidden = !(e && e.list.length) || stale;
   $("pcSheet").checked = !!(e && e.sheet);
-  $("pcMark").textContent = e && e.list.length && !stale ? "Mark pieces again…" : "Mark pieces…";
+  $("pcMark").textContent = e && e.list.length && !stale ? t("Mark pieces again…") : t("Mark pieces…");
+  const pk = selPiece();
+  $("pcPicked").hidden = !pk;
+  if (pk) {
+    $("pcPickedName").textContent = t("Piece {i}", { i: e.list.indexOf(pk) + 1 });
+    for (const [id, how] of [["pcAlong", "along"], ["pcAcross", "across"], ["pcBias", "bias"]]) {
+      $(id).disabled = !pk.grain; $(id).classList.toggle("on", !!pk.grain && (pk.grainHow || "along") === how);
+    }
+    $("pcUnfold").disabled = !pk.fold;
+  }
   if (!e || stale) { box.replaceChildren(); return; }
   box.replaceChildren(...e.list.map((pc, i) => {
     const row = d.createElement("div"); row.className = "row pc-row" + (pc.id === S.selPiece ? " sel" : "");
-    const show = Object.assign(d.createElement("input"), { type: "checkbox", checked: pc.show, title: "Show on the table" });
+    const show = Object.assign(d.createElement("input"), { type: "checkbox", checked: pc.show, title: t("Show on the table") });
     show.onchange = () => { pc.show = show.checked; if (!pc.show && S.selPiece === pc.id) S.selPiece = null; pieceChanged(); buildPieceList(); };
-    const name = Object.assign(d.createElement("button"), { className: "btn small pc-name", textContent: `Piece ${i + 1}` + (pc.cut ? " · cut" : "") });
+    const name = Object.assign(d.createElement("button"), { className: "btn small pc-name", textContent: t("Piece {i}", { i: i + 1 }) + (pc.cut ? t(" · cut") : "") });
     name.onclick = () => { if (!pc.show) { pc.show = true; pieceChanged(); } pickPiece(S.selPiece === pc.id ? null : pc); };
-    const cut = Object.assign(d.createElement("button"), { className: "btn small" + (pc.cut ? " primary" : ""), textContent: "✓ Cut", title: "Tick it off once it's cut" });
+    const cut = Object.assign(d.createElement("button"), { className: "btn small" + (pc.cut ? " primary" : ""), textContent: t("✓ Cut"), title: t("Tick it off once it's cut") });
     cut.onclick = () => { pc.cut = !pc.cut; pieceChanged(); buildPieceList(); };
     row.append(show, name, cut);
     return row;
@@ -900,7 +1044,7 @@ function buildPieceList() {
 /* ================= PDF ================= */
 const workerReady = PP.workerReady || Promise.resolve();
 async function openPdf(file) {
-  status("Opening " + file.name + "…");
+  status(t("Opening {name}…", { name: file.name }));
   S.fileName = file.name;
   if (!arEl("arrange").hidden) arrangeClose(false);
   if (!arEl("marker").hidden) markClose(false);
@@ -909,14 +1053,15 @@ async function openPdf(file) {
     const buf = await file.arrayBuffer();
     const id = projects.idFor(file), saved = await projects.get(id);
     S.projectId = null;                       // no saving until the new state is applied
+    HIST.cur = null; clearTimeout(HIST.t);    // and no history until the pattern is on the table
     S.pat.scale = 1; S.lines = {}; S.erase = {}; S.gone = []; S.pieces = {}; S.selPiece = null; undoStack.length = 0; setMeasuring(false); setErasing(false); listSig = "";
     S.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;   // pdf.js detaches its copy
     S.occ = await S.pdf.getOptionalContentConfig();
     const sel = $("page"), n = S.pdf.numPages; sel.innerHTML = "";
-    if (n > 1) sel.add(new Option(`All ${n} pages, joined`, "stitch"));
+    if (n > 1) sel.add(new Option(t("All {n} pages, joined", { n }), "stitch"));
     let best = 1, bestArea = 0;
     for (let i = 1; i <= n; i++) {
-      sel.add(new Option(`Page ${i} of ${n}`, i));
+      sel.add(new Option(t("Page {i} of {n}", { i, n }), i));
       const s = render.pageMM(await S.pdf.getPage(i));
       if (s.w * s.h > bestArea) { bestArea = s.w * s.h; best = i; }
     }
@@ -948,9 +1093,9 @@ async function openPdf(file) {
     refreshRecent();
     if (homePrint && !st) arrangeOpen();     // a fresh pile of pages: show how they join first
     await renderPage();
-    saveState();
+    saveState(); histReset();
   } catch (err) {
-    status("Could not open this PDF: " + err.message);
+    status(t("Could not open this PDF: {err}", { err: err.message }));
   }
 }
 
@@ -987,6 +1132,7 @@ function setAllLayers(on) {
 /* ================= saved patterns ================= */
 let saveTimer;
 function saveState() {        // debounced: dragging calls this many times a second
+  histNote();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     if (!S.projectId) return;
@@ -997,26 +1143,85 @@ function saveState() {        // debounced: dragging calls this many times a sec
     projects.saveState(S.projectId, { pageNum: S.pageNum, stitch: S.stitch, layers, pat: { x, y, rot, flip, scale }, lines: S.lines, erase: S.erase, gone: S.gone, pieces: S.pieces });
   }, 400);
 }
+
+/* ================= undo and redo ================= */
+// Every change to the pattern's setup goes through saveState, so history is kept there: a
+// snapshot of the same state that is saved, taken once things settle (a drag is one step).
+// Not in it: calibration and display settings, which belong to the table, not the pattern.
+const HIST = { past: [], future: [], cur: null, t: 0 };
+const layerMap = () => {
+  const groups = S.occ ? S.occ.getGroups() || {} : {}, out = {};
+  for (const g of S.layerGroups) out[g.name] = g.ids.some((id) => groups[id].visible);
+  return out;
+};
+function histSnap() {
+  const { x, y, rot, flip, scale } = S.pat;
+  return JSON.stringify({ pageNum: S.pageNum, stitch: S.stitch, layers: layerMap(), pat: { x, y, rot, flip, scale },
+    lines: S.lines, erase: S.erase, gone: S.gone, pieces: S.pieces });
+}
+function histNote() { if (HIST.cur === null) return; clearTimeout(HIST.t); HIST.t = setTimeout(histCommit, 350); }
+function histCommit() {
+  clearTimeout(HIST.t);
+  if (HIST.cur === null || !S.pdf || S.pat.w === 0) return;     // mid-render after a page change: not settled
+  const s = histSnap();
+  if (s === HIST.cur) return;
+  HIST.past.push(HIST.cur); if (HIST.past.length > 200) HIST.past.shift();
+  HIST.cur = s; HIST.future = [];
+  syncUndo();
+}
+function histReset() { clearTimeout(HIST.t); HIST.past = []; HIST.future = []; HIST.cur = S.pdf ? histSnap() : null; syncUndo(); }
+function syncUndo() {
+  if ($("undoBtn")) $("undoBtn").disabled = !HIST.past.length;
+  if ($("redoBtn")) $("redoBtn").disabled = !HIST.future.length;
+}
+function histStep(back) {
+  histCommit();                 // a change made a moment ago is a step of its own
+  const from = back ? HIST.past : HIST.future, to = back ? HIST.future : HIST.past;
+  if (!from.length) return;
+  to.push(HIST.cur); HIST.cur = from.pop();
+  applySnap(JSON.parse(HIST.cur));
+  syncUndo();
+}
+function applySnap(o) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const newSheet = o.pageNum !== S.pageNum || !o.stitch !== !S.stitch;
+  const redraw = newSheet || !same(o.stitch, S.stitch) || !same(o.gone, S.gone) || !same(o.layers, layerMap());
+  S.pageNum = o.pageNum; S.stitch = o.stitch; S.lines = o.lines; S.erase = o.erase; S.gone = o.gone; S.pieces = o.pieces;
+  if (S.occ) for (const g of S.layerGroups) if (g.name in o.layers) g.ids.forEach((id) => S.occ.setVisibility(id, !!o.layers[g.name]));
+  const groups = S.occ ? S.occ.getGroups() || {} : {};
+  $("layers").querySelectorAll("input").forEach((cb, i) => { const g = S.layerGroups[i]; if (g) cb.checked = g.ids.some((id) => groups[id].visible); });
+  undoStack.length = 0; listSig = "";
+  if (S.selPiece && !selPiece()) S.selPiece = null;
+  $("page").value = S.stitch ? "stitch" : S.pageNum;
+  syncStitchInputs();
+  if (newSheet) { S.pat.w = 0; S.restorePat = o.pat; renderPage(); return; }
+  Object.assign(S.pat, o.pat);
+  if (redraw) renderPage(); else buildPieces();
+  updatePattern(); syncEraseButtons();
+}
+$("undoBtn").onclick = () => histStep(true);
+$("redoBtn").onclick = () => histStep(false);
+
 async function refreshRecent() {
   const box = $("recent");
   if (!(await projects.available())) {
-    box.innerHTML = '<p class="hint">Saved patterns need the browser\'s storage, which is off here. Use plts.app/projector or run a local server to keep your patterns.</p>';
+    box.innerHTML = `<p class="hint">${t("Saved patterns need the browser's storage, which is off here. Use plts.app/projector or run a local server to keep your patterns.")}</p>`;
     return;
   }
   const list = await projects.list();
-  box.innerHTML = list.length ? '<legend>Your patterns</legend>' : "";
+  box.innerHTML = list.length ? `<legend>${t("Your patterns")}</legend>` : "";
   for (const p of list.slice(0, 10)) {
     const row = document.createElement("div");
     row.className = "recent-row" + (p.id === S.projectId ? " on" : "");
     const open = document.createElement("button");
     open.className = "btn recent-open"; open.textContent = p.name.replace(/\.pdf$/i, "");
-    open.title = "Opened " + new Date(p.openedAt).toLocaleString();
+    open.title = t("Opened {when}", { when: new Date(p.openedAt).toLocaleString() });
     open.onclick = async () => {
       const rec = await projects.get(p.id);
       if (rec) openPdf(new File([rec.pdf], rec.name));
     };
     const del = document.createElement("button");
-    del.className = "btn small"; del.textContent = "✕"; del.title = "Remove from this browser";
+    del.className = "btn small"; del.textContent = "✕"; del.title = t("Remove from this browser");
     del.onclick = async () => { await projects.remove(p.id); if (S.projectId === p.id) S.projectId = null; refreshRecent(); };
     row.append(open, del);
     box.append(row);
@@ -1041,7 +1246,7 @@ async function doRender() {
   // Render a bit denser than the projector shows: much denser and the GPU drops thin lines.
   const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25 * (S.pat.scale || 1);
   if (current) current.task.cancel();
-  status("Rendering…");
+  status(t("Rendering…"));
   const opts = { pxPerMM, occ: S.occ, minLineDevicePx: v.weight, color: one ? v.color : null, hide: new Set(S.gone) };
   const st = S.stitch;
   const r = current = st
@@ -1057,7 +1262,7 @@ async function doRender() {
   S.pat.w = r.wMM; S.pat.h = r.hMM;
   if (first && S.restorePat) { Object.assign(S.pat, S.restorePat); S.restorePat = null; updatePattern(); }
   else if (first) resetPosition(); else updatePattern();
-  status(`Page size ${(r.wMM / 10).toFixed(1)} × ${(r.hMM / 10).toFixed(1)} cm`);
+  status(t("Page size {w} × {h} cm", { w: (r.wMM / 10).toFixed(1), h: (r.hMM / 10).toFixed(1) }));
 }
 // a message shows for a few seconds even when no flyout is open
 let peekT = 0;
@@ -1088,8 +1293,54 @@ const gapsOf = (st) => [st.gapX ?? -(st.overlap || 0), st.gapY ?? -(st.overlap |
 const stitchLayout = (st) => {
   const [gapX, gapY] = gapsOf(st);
   return { cols: Math.max(1, st.cols | 0), byCol: st.order === "cols", revCols: !!st.revCols, revRows: !!st.revRows,
-    trim: st.trim, gapX, gapY, turn: st.turn || 0 };
+    trim: st.trim, gapX, gapY, turn: st.turn || 0, joinLines: !!st.joinLines };
 };
+// Home-print pages often say where they go: "A1", "B03", "2C". The biggest such text on a page is
+// its label (smaller ones nearby name the neighbours). Letters are rows, numbers columns, unless
+// asCols. Returns the pages in that order with 0 for gaps, or null with why.
+const LABEL_RE = [/^([A-Z])\s*[-.]?\s*(\d{1,2})$/, /^(\d{1,2})\s*[-.]?\s*([A-Z])$/];
+async function pageLabels() {
+  const out = [];
+  for (let i = 1; i <= S.pdf.numPages; i++) {
+    const tc = await (await S.pdf.getPage(i)).getTextContent();
+    let best = null;
+    for (const it of tc.items) {
+      const t = (it.str || "").trim().toUpperCase();
+      let m = t.match(LABEL_RE[0]), L, N;
+      if (m) { L = m[1]; N = +m[2]; } else if ((m = t.match(LABEL_RE[1]))) { L = m[2]; N = +m[1]; } else continue;
+      const size = Math.hypot(it.transform[2], it.transform[3]);
+      if (!best || size > best.size) best = { row: L.charCodeAt(0) - 65, col: N, size, label: L + N };
+    }
+    out.push(best);
+  }
+  return out;
+}
+function labelOrder(labels, asCols) {
+  const got = labels.map((l, i) => l && { ...l, page: i + 1 }).filter(Boolean);
+  if (got.length < Math.max(2, Math.ceil(labels.length * 0.6))) return { why: got.length ? t("Only {got} of {n} pages have a label like A1", { got: got.length, n: labels.length }) : t("No labels like A1 found on the pages (they may be drawn as shapes, not text)") };
+  const r0 = Math.min(...got.map((l) => l.row)), c0 = Math.min(...got.map((l) => l.col));
+  const rows = Math.max(...got.map((l) => l.row)) - r0 + 1, cols = Math.max(...got.map((l) => l.col)) - c0 + 1;
+  if (rows * cols > 400) return { why: t("The labels don't make a sensible grid") };
+  const grid = Array(rows * cols).fill(0);
+  for (const l of got) {
+    const k = (l.row - r0) * cols + (l.col - c0);
+    if (grid[k]) return { why: t("Two pages are labelled {label}", { label: l.label }) };
+    grid[k] = l.page;
+  }
+  // letters as columns: the same list, filled column by column
+  return { pages: pageList(grid), cols: asCols ? rows : cols, order: asCols ? "cols" : "rows", left: labels.length - got.length };
+}
+// [1,2,3,0,5] -> "1-3, 0, 5"
+function pageList(a) {
+  const out = [];
+  for (let i = 0; i < a.length; ) {
+    let j = i;
+    while (a[i] && j + 1 < a.length && a[j + 1] === a[j] + 1) j++;
+    out.push(j > i + 1 ? `${a[i]}-${a[j]}` : a[i] + (j === i + 1 ? `, ${a[j]}` : ""));
+    i = j + 1;
+  }
+  return out.join(", ");
+}
 function syncStitchInputs() {
   body.classList.toggle("stitching", !!S.stitch);
   if (!S.stitch) return;
@@ -1098,6 +1349,7 @@ function syncStitchInputs() {
   $("stOrder").value = st.order || "rows";
   for (const k of ["t", "r", "b", "l"]) $("trim_" + k).value = st.trim[k];
   $("stOverlap").value = Math.max(0, -gapsOf(st)[0]);
+  $("stJoin").checked = !!st.joinLines;
 }
 function readStitch(e) {
   const st = S.stitch;
@@ -1107,6 +1359,7 @@ function readStitch(e) {
   for (const k of ["t", "r", "b", "l"]) st.trim[k] = Math.max(0, parseFloat($("trim_" + k).value) || 0);
   // the one overlap field sets both directions; separate ones come from the arrange view
   if (e && e.target && e.target.id === "stOverlap") { st.overlap = Math.max(0, parseFloat($("stOverlap").value) || 0); st.gapX = st.gapY = -st.overlap; }
+  st.joinLines = $("stJoin").checked;
   if ($("trimSame").checked) {
     const v = st.trim.t;
     for (const k of ["r", "b", "l"]) { st.trim[k] = v; $("trim_" + k).value = v; }
@@ -1119,7 +1372,7 @@ function applyView() {
   const v = S.view;
   body.classList.toggle("invert", v.mode === "dark");
   $("colorRow").hidden = v.mode !== "one";
-  $("weightVal").textContent = v.weight ? `+${v.weight} px` : "original";
+  $("weightVal").textContent = v.weight ? `+${v.weight} px` : t("original");
   $("colorRow").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.c === v.color));
   store.set("view", v);
   if (active()) { drawGrid(); drawCheck(); drawMini(); }
@@ -1174,6 +1427,7 @@ $("stage").addEventListener("pointerdown", (e) => {
   if (S.erasing === "line") { lineDelPointer(e); return; }
   if (S.erasing) { erasePointer(e); return; }
   if (S.measuring) { measurePointer(e); return; }
+  if (S.pieceTool) { pieceToolPointer(e); return; }
   const st = $("stage");
   try { st.setPointerCapture(e.pointerId); } catch (_) {}
   st.classList.add("dragging");
@@ -1271,9 +1525,17 @@ function drawMini() {
         if (!pc.show) continue;
         g.save();
         g.translate(pc.c[0] + pc.dx, pc.c[1] + pc.dy); g.rotate(pc.rot * Math.PI / 180); g.scale(pc.flip ? -1 : 1, 1); g.translate(-pc.c[0], -pc.c[1]);
-        PP.pieces.pathOf(g, pc.poly); g.clip();
         g.globalAlpha = pc.cut ? 0.3 : 1;
-        g.drawImage(thumb, 0, 0, p.w, p.h);
+        for (const half of pc.fold ? [0, 1] : [0]) {
+          g.save();
+          if (half) {       // reflect about the fold line
+            const [[ax, ay], [bx, by]] = pc.fold, th = Math.atan2(by - ay, bx - ax);
+            g.translate(ax, ay); g.rotate(th); g.scale(1, -1); g.rotate(-th); g.translate(-ax, -ay);
+          }
+          PP.pieces.pathOf(g, pc.poly); g.clip();
+          g.drawImage(thumb, 0, 0, p.w, p.h);
+          g.restore();
+        }
         g.restore();
       }
       g.translate(p.w / 2, p.h / 2);
@@ -1303,7 +1565,7 @@ function bindMini() {
 function openControlWindow() {
   if (ctl && !ctl.closed) { ctl.focus(); return; }
   const w = window.open("", "pleats-controls", "popup,width=360,height=860");
-  if (!w) { status("The browser blocked the new window. Allow pop-ups for this page and try again."); return; }
+  if (!w) { status(t("The browser blocked the new window. Allow pop-ups for this page and try again.")); return; }
   ctl = w;
   const d = w.document;
   d.open();
@@ -1495,6 +1757,7 @@ $("page").onchange = (e) => {
   } else { S.stitch = null; S.pageNum = +e.target.value; }
   syncStitchInputs(); S.pat.w = 0; listSig = ""; renderPage().then(saveState);
 };
+$("stJoin").onchange = readStitch;
 ["stPages", "stCols", "stOverlap", "trim_t", "trim_r", "trim_b", "trim_l"].forEach((id) => ($(id).oninput = readStitch));
 $("trimSame").onchange = readStitch;
 $("stOrder").onchange = readStitch;
@@ -1527,6 +1790,10 @@ function onKey(e) {
   const k = e.key;
   if (!arEl("arrange").hidden) { if (k === "Escape") arrangeClose(false); return; }
   if (!arEl("marker").hidden) { if (k === "Escape") markClose(false); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !S.edit && S.pdf) {
+    const z = k === "z" || k === "Z";
+    if (z || ((k === "y" || k === "Y") && e.ctrlKey)) { e.preventDefault(); histStep(z && !e.shiftKey); return; }
+  }
   // any key brings the panel back after the photo, and isn't also a click on a focused button
   if (dotsOn()) { if (!cam || k === "Escape") { e.preventDefault(); showDots(false); } return; }
   if (photoOpen()) { if (k === "Escape") closePhoto(); return; }
@@ -1571,6 +1838,7 @@ function onKey(e) {
   if (k === "f" || k === "F") $("flipH").click();
   if ((k === "m" || k === "M") && S.pdf) { setErasing(false); setMeasuring(!S.measuring); }
   if (k === "Escape" && S.measuring) setMeasuring(false);
+  if (k === "Escape" && S.pieceTool) setPieceTool(null);
 }
 
 /* ================= full-screen sheet views (arrange pages, mark pieces) ================= */
@@ -1641,7 +1909,8 @@ async function arrangeOpen() {
   const d = AR.d = clone(S.stitch);
   [d.gapX, d.gapY] = gapsOf(d);
   d.turn = d.turn || 0; d.blank = d.blank | 0; d.order = d.order || "rows";
-  AR.v.fit = true; AR.gen++;
+  AR.v.fit = true; AR.gen++; AR.labels = null;
+  if (AR.labelPdf !== S.pdf) { AR.labelCache = null; AR.labelPdf = S.pdf; }
   arEl("arrange").hidden = false;
   arEl("arName").textContent = S.fileName || "";
   await arPageSize();
@@ -1686,12 +1955,14 @@ function arDraw() {
     g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
     pages.forEach((n, i) => { const src = n && AR.cache.get(n + ":" + d.turn + ":" + q); if (src) render.drawTile(g, q, lay, i, src, q, null); });
     g.globalCompositeOperation = "source-over";
+    AR.joined = d.joinLines ? render.joinLines(g, q, lay, pages) : 0;
     const sh = arEl("arSheet");
     sh.style.width = lay.wMM + "px"; sh.style.height = lay.hMM + "px";
     if (AR.v.fit) AR.v.fitTo(lay.wMM, lay.hMM);
     arOverlay(lay, pages);
     arEl("arCols").textContent = lay.cols; arEl("arRows").textContent = lay.rows;
-    arEl("arInfo").textContent = `${pages.filter(Boolean).length} pages · ${(lay.wMM / 10).toFixed(1)} × ${(lay.hMM / 10).toFixed(1)} cm`;
+    arEl("arInfo").textContent = t("{n} pages · {w} × {h} cm", { n: pages.filter(Boolean).length, w: (lay.wMM / 10).toFixed(1), h: (lay.hMM / 10).toFixed(1) })
+      + (d.joinLines ? t(" · {n} lines joined", { n: AR.joined }) : "") + (AR.note ? " · " + AR.note : "");
   });
 }
 // page numbers, tile edges and column / row numbers, sized in screen px whatever the zoom
@@ -1723,13 +1994,15 @@ function arSync() {
   if (document.activeElement !== arEl("arPages")) arEl("arPages").value = d.pages;
   arEl("arBlank").textContent = d.blank;
   arEl("arTurn").textContent = `⟳ ${d.turn}°`;
-  arEl("arOrder").textContent = d.order === "cols" ? "Column by column ↓" : "Row by row →";
+  arEl("arOrder").textContent = d.order === "cols" ? t("Column by column ↓") : t("Row by row →");
   arEl("arRevCols").classList.toggle("on", !!d.revCols); arEl("arRevRows").classList.toggle("on", !!d.revRows);
-  arEl("arTrim").textContent = same ? `${d.trim.t} mm` : "mixed";
-  arEl("arGapX").value = d.gapX; arEl("arGapXv").textContent = `${d.gapX} mm`;
-  arEl("arGapY").value = d.gapY; arEl("arGapYv").textContent = `${d.gapY} mm`;
+  arEl("arTrim").textContent = same ? `${d.trim.t} ${t("mm")}` : t("mixed");
+  arEl("arGapX").value = d.gapX; arEl("arGapXv").textContent = `${d.gapX} ${t("mm")}`;
+  arEl("arGapY").value = d.gapY; arEl("arGapYv").textContent = `${d.gapY} ${t("mm")}`;
+  arEl("arJoin").classList.toggle("on", !!d.joinLines);
 }
 function arChange(fn, relayout = true) {
+  AR.note = "";
   fn(AR.d);
   if (relayout) AR.v.fit = true;
   arSync(); arDraw();
@@ -1762,6 +2035,22 @@ function bindArrange() {
     await arPageSize(); arChange(() => {}); arLoad();
   };
   arEl("arOrder").onclick = () => arChange((d) => { d.order = d.order === "cols" ? "rows" : "cols"; });
+  arEl("arJoin").onclick = () => arChange((d) => { d.joinLines = !d.joinLines; }, false);
+  // pressed again, the letters are taken as columns instead of rows
+  arEl("arLabels").onclick = async () => {
+    const b = arEl("arLabels"), asCols = AR.labels === "rows";
+    b.disabled = true;
+    try {
+      AR.labelCache = AR.labelCache || await pageLabels();
+      const o = labelOrder(AR.labelCache, asCols);
+      if (!o.pages) { AR.note = o.why; arDraw(); return; }
+      AR.labels = asCols ? "cols" : "rows";
+      arChange((d) => Object.assign(d, { pages: o.pages, cols: o.cols, order: o.order, blank: 0, revCols: false, revRows: false }));
+      arLoad();
+      AR.note = t(asCols ? "placed by labels, letters are columns (press again to swap)" : "placed by labels, letters are rows (press again to swap)")
+        + (o.left ? t(" · {n} pages without a label left out", { n: o.left }) : "");
+    } finally { b.disabled = false; }
+  };
   arEl("arRevCols").onclick = () => arChange((d) => { d.revCols = !d.revCols; }, false);
   arEl("arRevRows").onclick = () => arChange((d) => { d.revRows = !d.revRows; }, false);
   for (const id of ["arGapX", "arGapY"]) arEl(id).oninput = (e) => arChange((d) => { d[id === "arGapX" ? "gapX" : "gapY"] = +e.target.value; }, false);
@@ -1784,7 +2073,7 @@ async function markOpen() {
   arEl("marker").hidden = false;
   arEl("mkName").textContent = S.fileName || "";
   markTool("tap"); markSync();
-  arEl("mkInfo").textContent = "Reading the sheet…";
+  arEl("mkInfo").textContent = t("Reading the sheet…");
   // the sheet on white with every line as drawn (no extra weight), the hidden sizes off
   const area = S.pat.w * S.pat.h, q = Math.min(4, Math.sqrt(6e6 / area));
   const opts = { pxPerMM: q, occ: S.occ, minLineDevicePx: 0, color: null, hide: new Set(S.gone) };
@@ -1831,9 +2120,9 @@ function markOverlay() {
   o.replaceChildren(...kids);
 }
 function markSync() {
-  arEl("mkGap").textContent = `${MK.gap} mm`;
+  arEl("mkGap").textContent = `${MK.gap} ${t("mm")}`;
   const n = MK.list.length;
-  arEl("mkInfo").textContent = !MK.an ? arEl("mkInfo").textContent : n ? `${n} piece${n > 1 ? "s" : ""}` : "No pieces yet";
+  arEl("mkInfo").textContent = !MK.an ? arEl("mkInfo").textContent : n ? tn(n, "{n} piece", "{n} pieces") : t("No pieces yet");
 }
 function markTool(t) {
   MK.v.drawing = t === "draw";
@@ -1844,7 +2133,7 @@ function markTap(P) {
   const hit = MK.list.findIndex((pc) => PP.pieces.hits(P, pc.poly));
   if (hit >= 0) { MK.list.splice(hit, 1); markDraw(); return; }       // tap a marked piece: let it go
   const poly = MK.an.at(P[0], P[1]);
-  if (!poly) { arEl("mkInfo").textContent = "No closed outline there: draw round it, or raise Close gaps"; return; }
+  if (!poly) { arEl("mkInfo").textContent = t("No closed outline there: draw round it, or raise Close gaps"); return; }
   MK.list.push(newPiece(poly, MK.list));
   markDraw();
 }
@@ -1892,9 +2181,17 @@ $("pcSheet").onchange = (e) => { const en = curPieces(); if (en) { en.sheet = e.
 $("pcAll").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => (pc.show = true)); pieceChanged(); buildPieceList(); } };
 $("pcUncut").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => (pc.show = !pc.cut)); S.selPiece = null; pieceChanged(); buildPieceList(); } };
 $("pcBack").onclick = () => { const en = curPieces(); if (en) { en.list.forEach((pc) => Object.assign(pc, { dx: 0, dy: 0, rot: 0, flip: false })); pieceChanged(); } };
+$("pcGrain").onclick = () => setPieceTool(S.pieceTool === "grain" ? null : "grain");
+$("pcFold").onclick = () => setPieceTool(S.pieceTool === "fold" ? null : "fold");
+$("pcAlong").onclick = () => alignGrain(selPiece(), "along");
+$("pcAcross").onclick = () => alignGrain(selPiece(), "across");
+$("pcBias").onclick = () => alignGrain(selPiece(), "bias");
+$("pcUnfold").onclick = () => { const pc = selPiece(); if (pc) { pc.fold = null; buildPieces(); saveState(); } };
 $("pcForget").onclick = () => { delete S.pieces[lineKey()]; S.selPiece = null; buildPieces(); saveState(); };
 
 /* ================= start ================= */
+$("lang").value = PP.i18n.lang;
+$("lang").onchange = (e) => PP.i18n.setLang(e.target.value);     // reloads: the markup is translated once
 S.view = Object.assign(S.view, store.get("view", {}));
 $("mode").value = S.view.mode; $("weight").value = S.view.weight;
 $("showGrid").checked = S.view.grid; $("showCheck").checked = S.view.check;
@@ -1907,5 +2204,5 @@ if (S.cal && S.cal.corners && S.cal.corners.length === 4 && geo.isGoodQuad(S.cal
 }
 refreshRecent();
 
-PP.app = { pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
+PP.app = { pageLabels, labelOrder, pageList, pickPiece, HIST, histStep, alignGrain, mirrorPt, pieceLocal, straightLine, pieceToSheet, sheetToPiece, pieceAtSheet, layoutSig, markOpen: (...a) => markOpen(...a), MK: () => MK, arrangeOpen, arrangeClose, AR, S, PH, setRot, lineAt, showDots, openPhoto, openPdf, usePreset, visToLayout, layoutToVis, screenToMat, matToScreen, setCorners, saveCalibration, startCalibrating, renderPage, mismatch, patToMat, matToPat, setScale, setLineLength, scaleFromLine, tableLen, curLines };   // for tests
 })();

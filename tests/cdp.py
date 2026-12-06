@@ -52,7 +52,7 @@ def ev(ws, expr):
 def run(url, steps):
     """Load url in headless Chrome, evaluate each (label, js) and return the values."""
     prof = tempfile.mkdtemp()
-    proc = subprocess.Popen([CHROME, *FLAGS, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={prof}",
+    proc = subprocess.Popen([CHROME, "--lang=en-US", *FLAGS, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={prof}",
                              "--no-first-run", "--window-size=1280,800", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
