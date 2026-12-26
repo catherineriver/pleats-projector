@@ -169,6 +169,11 @@
   #panel { position: fixed; --top: var(--py, max(12px, env(safe-area-inset-top)));
     top: var(--top); left: var(--px, max(12px, env(safe-area-inset-left)));
     display: flex; align-items: flex-start; gap: 6px; max-height: calc(100% - 24px); z-index: 10; }
+  /* the box spans rail + flyout: its empty part must not catch presses meant for the corner targets */
+  html:not(.ctl) #panel:not(.photo-mode) { pointer-events: none; }
+  #panel > * { pointer-events: auto; }
+  /* while calibrating the flyout hangs mid-rail, between the left corner targets, not over the top one */
+  html:not(.ctl) body.calibrating #panel:not(.photo-mode) .flyouts { align-self: center; }
   #panel.right { flex-direction: row-reverse; left: auto; right: var(--pr); }
   #panel.right #hidePanel svg { transform: scaleX(-1); }
   .grip { flex: none; height: 14px; margin: -4px -3px 2px; border-radius: 5px; cursor: grab; touch-action: none; position: relative; }
@@ -204,12 +209,14 @@
   .flyouts { display: none; position: relative; width: min(320px, var(--room, calc(100vw - 98px))); padding: 16px; max-height: calc(100dvh - var(--top) - 12px); overflow: auto; }
   #panel.open .flyouts, #panel.peek .flyouts,
   body.calibrating #panel:has(#calMsg:not(:empty)) .flyouts,
+  body.calibrating #panel:has(#sidesWarn:not([hidden])) .flyouts,
   body:not(.calibrating) #panel:has(#panelWarn:not([hidden])) .flyouts { display: block; }
   .fly:not(.on) { display: none !important; }
   .fly-close { position: absolute; top: 10px; right: 10px; z-index: 1; }
   #panel:not(.open) .fly-close { display: none; }
   .fly > :first-child legend, .fly > :first-child + fieldset legend { padding-right: 30px; }
   .msgs > :not(:empty):not([hidden]) { margin-bottom: 12px; padding-right: 30px; }   /* clear of the ✕ */
+  #sidesWarn:not([hidden]) { margin-right: 30px; padding-right: 10px; }   /* its frame stays clear of the ✕ too */
   #calMsg:empty, #status:empty { display: none; }
   .fly h1 { font: 700 20px/1.15 var(--head); margin: 0 30px 3px 0; letter-spacing: -0.02em; }
   .fly .sub { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
@@ -219,7 +226,7 @@
   html.ctl .flyouts { flex: 1; width: auto; max-height: none; }
   html.ctl #panel.photo-mode { max-width: none; }
   .hint { max-width: 28em; }  /* about 60 characters a line at 12px; ch would track "0", not the average letter */
-  fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }   /* browsers default to min-content: a long name would widen the panel */
   legend { font: 600 15px/1.3 var(--head); letter-spacing: -0.01em; color: var(--text); margin-bottom: 8px; padding: 0; }
   .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
   .row input[type=number], select, input.text { padding: 6px 8px; background: var(--field); border: 1px solid var(--line); border-radius: 4px; }
@@ -448,6 +455,10 @@
   <div class="flyouts">
     <button class="btn small fly-close" data-fly-close aria-label="Close panel" title="Close">✕</button>
     <div class="msgs">
+      <div class="warnbox" id="sidesWarn" hidden>
+        <span id="sidesText"></span>
+        <div class="row" style="margin:6px 0 0"><button class="btn small" id="sidesSwap"></button></div>
+      </div>
       <div class="warnbox" id="panelWarn" hidden>
         <span id="panelWarnText"></span>
         <div class="row" style="margin:6px 0 0"><button class="btn small" id="panelRecal">Recalibrate</button></div>

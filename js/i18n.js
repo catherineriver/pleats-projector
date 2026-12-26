@@ -72,6 +72,9 @@ PP.i18n = (() => {
     "Screen size changed": "Размер экрана изменился",
     "Sizes on the table may be wrong.": "Размеры на столе могут быть неверными.",
     "Recalibrate": "Откалибровать заново",
+    "Width and height look swapped: the mat is set to {w} × {h}, but the corners make a {h} × {w} shape. Pieces will come out stretched.":
+      "Похоже, ширина и высота перепутаны: задано {w} × {h}, а углы стоят как у {h} × {w}. Детали получатся вытянутыми.",
+    "Change to {w} × {h}": "Поменять на {w} × {h}",
     "Go full screen": "Во весь экран",
     "Not now": "Не сейчас",
     "Take the photo now · click or press a key to come back": "Фотографируйте · клик или любая клавиша — назад",

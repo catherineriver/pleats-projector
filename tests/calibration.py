@@ -56,6 +56,16 @@ checks = [
         "await A.arrangeOpen(); $('arRevCols').click(); A.AR.d.gapX = -10; A.AR.d.gapY = 0; $('arDone').click();"
         f"{wait(2500)} return [rev, before[0] === was && !before[1], kept, S.stitch.revCols, Math.round(S.pat.w), Math.round(S.pat.h), document.getElementById('arrange').hidden];"),
         [["10", "00", "11", "01"], True, True, True, 410, 594, True]),
+    ("swapped sides: no warning at first, on a tilted mat, or for a tilted sheet the right way round", step(
+        "A.startCalibrating(); const put = (c) => { S.edit.corners = c; $('matW').dispatchEvent(new Event('input')); return $('sidesWarn').hidden; };"
+        "$('a4Wide').click(); const a = $('sidesWarn').hidden; $('a4Tall').click(); const b = put([[553, 150], [700, 145], [704, 370], [571, 364]]);"
+        "$('a4Wide').click(); const c = put([[500, 200], [780, 200], [860, 420], [420, 420]]); return [a, b, c];"), [True, True, True]),
+    ("swapped sides: warned with every flyout closed; the button swaps them and keeps the corners", step(
+        "const q = [[553, 150], [700, 145], [704, 370], [571, 364]]; $('a4Wide').click(); S.edit.corners = q; $('matW').dispatchEvent(new Event('input'));"
+        "if ($('panel').classList.contains('open')) document.querySelector('[data-fly-close]').click();" + wait(100) +
+        "const seen = $('sidesWarn').offsetHeight > 0; $('sidesSwap').click();"
+        "const out = [seen, S.edit.matW, S.edit.matH, JSON.stringify(S.edit.corners) === JSON.stringify(q), $('sidesWarn').hidden]; $('cancelCal').click(); return out;"),
+        [True, 21, 29.7, True, True]),
     ("lens: seen <-> laid out round trip", step(setv + "A.startCalibrating(); set('lensK', 6); set('lensCy', 20); "
         "const q = [123, 456], r = A.visToLayout(A.layoutToVis(q)); return Math.hypot(r[0] - q[0], r[1] - q[1]) < 0.01;"), True),
     ("lens: mat corners show on the handles", step("const m = S.edit.unit === 'in' ? 25.4 : 10, w = S.edit.matW * m, h = S.edit.matH * m;"

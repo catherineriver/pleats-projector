@@ -427,7 +427,24 @@ function mismatch() {
   const fmt = (s) => `${s.w}×${s.h}${s.fullscreen ? t(" full screen") : t(" window")}`;
   return { was, now, text: t("Calibrated at {was}, now {now}.", { was: fmt(was), now: fmt(now) }), fsFix: was.fullscreen && !now.fullscreen };
 }
+// Width and height typed the wrong way round: the frame still lands on the sheet's corners, but
+// everything on the table is stretched. Told by the scale in the middle of the mat: far from equal
+// across and down, and close to equal with the sides swapped. A tilted projector alone stays below.
+function sidesSwapped() {
+  if (!S.edit || !S.H) return false;
+  const { w, h } = matMM(), at = (x, y) => matToScreen(w / 2 + x, h / 2 + y), o = at(0, 0), a = at(1, 0), b = at(0, 1);
+  const r = Math.log(Math.hypot(a[0] - o[0], a[1] - o[1]) / Math.hypot(b[0] - o[0], b[1] - o[1]));
+  return Math.abs(r) > Math.log(1.4) && Math.abs(r + 2 * Math.log(w / h)) < Math.abs(r) / 2;
+}
+function placeSides() {
+  const on = sidesSwapped(), e = S.edit;
+  $("sidesWarn").hidden = !on;
+  if (!on) return;
+  $("sidesText").textContent = t("Width and height look swapped: the mat is set to {w} × {h}, but the corners make a {h} × {w} shape. Pieces will come out stretched.", { w: e.matW, h: e.matH });
+  $("sidesSwap").textContent = t("Change to {w} × {h}", { w: e.matH, h: e.matW });
+}
 function placeWarning() {
+  placeSides();
   const m = mismatch();
   body.classList.toggle("mismatch", !!m);
   const box = $("warn");
@@ -1146,6 +1163,23 @@ async function openPdf(file) {
   }
 }
 
+// Takes the open pattern off the table (it was deleted from the list)
+function closePdf() {
+  clearTimeout(saveTimer); clearTimeout(renderTimer);
+  if (current) current.task.cancel();
+  current = null;
+  if (!arEl("arrange").hidden) arrangeClose(false);
+  if (!arEl("marker").hidden) markClose(false);
+  setMeasuring(false); setErasing(false); setPieceTool(null);
+  S.projectId = null; S.pdf = null; S.occ = null; S.fileName = ""; S.stitch = null; S.restorePat = null;
+  S.lines = {}; S.erase = {}; S.gone = []; S.strokes = []; S.pieces = {}; S.selPiece = null; undoStack.length = 0;
+  Object.assign(S.pat, { w: 0, h: 0, x: 0, y: 0, rot: 0, flip: false, scale: 1 });
+  thumb = null;
+  $("pattern").replaceChildren(eraseSvg, pieceLayer);
+  buildPieces(); buildLayers(); histReset(); updatePattern(); status("");
+  body.classList.remove("has-pdf");
+}
+
 // Layers with the same name are one toggle (PP #104); the PDF's own default
 // on/off state is kept (PP #412, #339).
 function buildLayers(savedLayers) {
@@ -1262,14 +1296,14 @@ async function refreshRecent() {
     row.className = "recent-row" + (p.id === S.projectId ? " on" : "");
     const open = document.createElement("button");
     open.className = "btn recent-open"; open.textContent = p.name.replace(/\.pdf$/i, "");
-    open.title = t("Opened {when}", { when: new Date(p.openedAt).toLocaleString() });
+    open.title = open.textContent + "\n" + t("Opened {when}", { when: new Date(p.openedAt).toLocaleString() });
     open.onclick = async () => {
       const rec = await projects.get(p.id);
       if (rec) openPdf(new File([rec.pdf], rec.name));
     };
     const del = document.createElement("button");
     del.className = "btn small"; del.textContent = "✕"; del.title = t("Remove from this browser");
-    del.onclick = async () => { await projects.remove(p.id); if (S.projectId === p.id) S.projectId = null; refreshRecent(); };
+    del.onclick = async () => { if (S.projectId === p.id) closePdf(); await projects.remove(p.id); refreshRecent(); };   // close first: a pending save would put it back
     row.append(open, del);
     box.append(row);
   }
@@ -1289,6 +1323,7 @@ function renderPage() {                 // debounced: sliders fire many times
 async function doRender() {
   if (!S.pdf) return;
   const page = await S.pdf.getPage(S.pageNum);
+  if (!S.pdf) return;       // deleted meanwhile
   const v = S.view, one = v.mode === "one";
   // Render a bit denser than the projector shows: much denser and the GPU drops thin lines.
   const pxPerMM = screenPxPerMM() * (devicePixelRatio || 1) * 1.25 * (S.pat.scale || 1);
@@ -1300,7 +1335,7 @@ async function doRender() {
     ? await render.renderStitched(S.pdf, stitchPages(st), stitchLayout(st), opts)
     : await render.renderPage(page, opts);
   try { await r.done; } catch (e) { if (e && e.name === "RenderingCancelledException") return; throw e; }
-  if (r !== current) return;
+  if (r !== current || !S.pdf) return;
   $("pattern").replaceChildren(r.canvas, eraseSvg, pieceLayer);
   S.strokes = r.strokes;
   buildPieces(r.canvas);
@@ -1661,6 +1696,7 @@ function readMat() {
   if (!setCorners(e.corners)) Object.assign(e, prev);
 }
 $("matW").oninput = $("matH").oninput = readMat;
+$("sidesSwap").onclick = () => { const { matW, matH } = S.edit; $("matW").value = matH; $("matH").value = matW; readMat(); };
 $("unit").onchange = () => {    // same physical size when switching units
   const f = MM[S.edit.unit] / MM[$("unit").value];
   $("matW").value = +(S.edit.matW * f).toFixed(2); $("matH").value = +(S.edit.matH * f).toFixed(2); readMat();
