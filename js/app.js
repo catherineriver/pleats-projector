@@ -1262,7 +1262,7 @@ async function refreshRecent() {
     row.className = "recent-row" + (p.id === S.projectId ? " on" : "");
     const open = document.createElement("button");
     open.className = "btn recent-open"; open.textContent = p.name.replace(/\.pdf$/i, "");
-    open.title = t("Opened {when}", { when: new Date(p.openedAt).toLocaleString() });
+    open.title = open.textContent + "\n" + t("Opened {when}", { when: new Date(p.openedAt).toLocaleString() });
     open.onclick = async () => {
       const rec = await projects.get(p.id);
       if (rec) openPdf(new File([rec.pdf], rec.name));
